@@ -10,6 +10,7 @@ export default async function TrackerPage() {
         <div className="section-label">Job tracker</div>
         <h1>Tracked opportunities</h1>
         <p className="muted">Prioritize roles, update application stages, and keep follow-ups connected to each fit review.</p>
+        <p className="muted">Showing tracked opportunities found within your latest 100 analyses. Search, sorting, and counts apply to this view; older opportunities may not appear.</p>
         <TrackerBoard initialJobs={tracker.jobs} />
       </section>
     );

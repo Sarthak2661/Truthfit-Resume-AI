@@ -32,7 +32,7 @@ The following security and reliability features are implemented. Hosted deployme
 | LLM Phase 4: boundary and schema hardening | Complete | Strict nested Pydantic contracts, generated JSON Schema, fail-closed provider validation, untrusted-document delimiters, and malformed-output and prompt-injection tests. |
 | API Phase 5: hardening and scale | Complete | Streamed upload limits, request deadlines, Redis-backed production rate limits, trusted hosts, security headers, bounded pagination, idempotent analysis creation, and SQL-backed skill-gap aggregation. |
 | Verification Phase 6: production checks | Complete | PostgreSQL service-container tests, Playwright product journeys, bounded load scenarios, adversarial security tests, and versioned LLM evaluation fixtures. |
-| Public-beta readiness | Complete | Privacy and terms pages, password recovery, explicit provider-processing consent, support links, scheduled retention cleanup, uptime checks, and per-account daily analysis quotas. |
+| Public-beta readiness | Controls implemented; hosted verification pending | Privacy and terms pages, password recovery, explicit provider-processing consent, support links, scheduled retention cleanup, uptime checks, and per-account daily analysis quotas. |
 
 Supabase stores login identities in its managed `auth.users` table, visible under **Authentication > Users**. TruthFit stores its application user record and owned analyses in the database selected by `DATABASE_URL`. A local `DATABASE_URL` therefore keeps application tables in local PostgreSQL even though authentication is handled by Supabase.
 

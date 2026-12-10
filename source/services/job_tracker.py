@@ -1,6 +1,7 @@
 import json
 from datetime import date
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import pandas as pd
 
@@ -166,17 +167,49 @@ def new_job_from_analysis(result: dict) -> dict:
     }
 
 
+def _posting_url(value: str) -> str:
+    """Normalize transport details while retaining job-identifying query parameters."""
+    value = _clean_text(value)
+    try:
+        parts = urlsplit(value)
+        if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:
+            return value
+        port = parts.port
+        host = parts.hostname.lower()
+        if ":" in host:
+            host = f"[{host}]"
+        if port and (parts.scheme.lower(), port) not in {("http", 80), ("https", 443)}:
+            host = f"{host}:{port}"
+        query = sorted((k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                       if not k.lower().startswith("utm_") and k.lower() not in {"gclid", "fbclid"})
+        return urlunsplit((parts.scheme.lower(), host, parts.path.rstrip("/"), urlencode(query), parts.fragment))
+    except ValueError:
+        return value
+
+
+def _same_posting(row, candidate: dict) -> bool:
+    old_url, new_url = _posting_url(row["Job Link"]), _posting_url(candidate["Job Link"])
+    if old_url or new_url:
+        # Missing links must not collapse two distinct advertised openings.
+        return bool(old_url and new_url and old_url == new_url)
+    def normalized(value):
+        return " ".join(_clean_text(value).casefold().split())
+    if any(normalized(candidate[key]) in {"", "not specified"} for key in ("Company", "Role")):
+        return False
+    return all(normalized(row[key]) == normalized(candidate[key]) for key in ("Company", "Role", "Location"))
+
+
 def upsert_job_from_analysis(df: pd.DataFrame, result: dict) -> tuple[pd.DataFrame, str]:
     current_df = normalize_tracker_df(df)
     new_row = new_job_from_analysis(result)
 
-    match_mask = (
-        (current_df["Company"].astype(str).str.lower() == str(new_row["Company"]).lower())
-        & (current_df["Role"].astype(str).str.lower() == str(new_row["Role"]).lower())
-    ) if not current_df.empty else pd.Series([], dtype=bool)
+    match_mask = current_df.apply(lambda row: _same_posting(row, new_row), axis=1) if not current_df.empty else pd.Series([], dtype=bool)
 
     if not current_df.empty and match_mask.any():
-        current_df.loc[match_mask, TRACKER_COLUMNS] = [new_row[column] for column in TRACKER_COLUMNS]
+        # Status, dates, notes, priority, and salary expectation belong to the user.
+        derived_columns = ["Company", "Role", "Job Link", "Location", "Match Score"]
+        first_match = current_df.index[match_mask][0]
+        current_df.loc[first_match, derived_columns] = [new_row[column] for column in derived_columns]
         return current_df[TRACKER_COLUMNS], "Updated current role in the job tracker."
 
     updated_df = pd.concat(

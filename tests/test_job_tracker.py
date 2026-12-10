@@ -66,3 +66,70 @@ def test_save_and_load_job_tracker_round_trip(tmp_path, monkeypatch):
 
     assert len(loaded) == 1
     assert loaded.loc[0, "Company"] == "Northstar Analytics"
+
+
+def test_repeat_save_preserves_application_details():
+    df, _ = job_tracker.upsert_job_from_analysis(job_tracker.empty_tracker_df(), sample_analysis())
+    edits = {"Status": "Applied", "Notes": "Referral confirmed", "Applied Date": "2026-12-09",
+             "Follow-up Date": "2026-12-16", "Priority": "Nice to have", "Salary Expectation": "Negotiable"}
+    for column, value in edits.items():
+        df.loc[0, column] = value
+    updated, _ = job_tracker.upsert_job_from_analysis(df, sample_analysis(95))
+    assert len(updated) == 1
+    assert updated.loc[0, "Match Score"] == 95
+    for column, value in edits.items():
+        assert updated.loc[0, column] == value
+
+
+def test_distinct_posting_urls_are_not_merged():
+    first = sample_analysis()
+    first["job_details"]["job_link"] = "https://example.com/job?id=1"
+    second = sample_analysis()
+    second["job_details"]["job_link"] = "https://example.com/job?id=2"
+    df, _ = job_tracker.upsert_job_from_analysis(job_tracker.empty_tracker_df(), first)
+    updated, _ = job_tracker.upsert_job_from_analysis(df, second)
+    assert len(updated) == 2
+
+
+def test_url_tracking_parameters_do_not_duplicate_a_posting():
+    first = sample_analysis()
+    first["job_details"]["job_link"] = "https://EXAMPLE.com:443/job/?id=7&utm_source=email"
+    second = sample_analysis(91)
+    second["job_details"]["job_link"] = "https://example.com/job?id=7&fbclid=tracking"
+    df, _ = job_tracker.upsert_job_from_analysis(job_tracker.empty_tracker_df(), first)
+    updated, _ = job_tracker.upsert_job_from_analysis(df, second)
+    assert len(updated) == 1
+    assert updated.loc[0, "Match Score"] == 91
+
+
+def test_no_link_identity_uses_location_and_normalized_company_role():
+    first = sample_analysis()
+    first["job_details"]["job_link"] = ""
+    df, _ = job_tracker.upsert_job_from_analysis(job_tracker.empty_tracker_df(), first)
+    second = sample_analysis(91)
+    second["job_details"].update(job_link="", company_name="  NORTHSTAR   ANALYTICS  ")
+    df, _ = job_tracker.upsert_job_from_analysis(df, second)
+    assert len(df) == 1
+    second["job_details"]["location_or_work_policy"] = "London"
+    df, _ = job_tracker.upsert_job_from_analysis(df, second)
+    assert len(df) == 2
+
+
+def test_linked_and_unlinked_postings_do_not_merge_ambiguously():
+    df, _ = job_tracker.upsert_job_from_analysis(job_tracker.empty_tracker_df(), sample_analysis())
+    unlinked = sample_analysis()
+    unlinked["job_details"]["job_link"] = ""
+    df, _ = job_tracker.upsert_job_from_analysis(df, unlinked)
+    assert len(df) == 2
+
+
+def test_saved_edits_survive_disk_round_trip_and_repeat_save(tmp_path, monkeypatch):
+    monkeypatch.setattr(job_tracker, "TRACKER_DIR", tmp_path)
+    monkeypatch.setattr(job_tracker, "TRACKER_PATH", tmp_path / "jobs.json")
+    df, _ = job_tracker.upsert_job_from_analysis(job_tracker.empty_tracker_df(), sample_analysis())
+    df.loc[0, "Notes"] = ""
+    df.loc[0, "Status"] = "Interview"
+    job_tracker.save_job_tracker(df)
+    updated, _ = job_tracker.upsert_job_from_analysis(job_tracker.load_job_tracker(), sample_analysis(99))
+    assert updated.loc[0, "Notes"] == ""
+    assert updated.loc[0, "Status"] == "Interview"

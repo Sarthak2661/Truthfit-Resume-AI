@@ -198,3 +198,26 @@ granting database-creation rights to the running application. Remove the variabl
 Resume and job description text may be sent to the selected provider during live analysis. Do not upload sensitive documents unless you are comfortable sending that content to the selected provider.
 
 The API stores redacted resume text by default. Original resume text is transient unless the user explicitly enables retention, in which case it is encrypted with AES-GCM. Users can delete individual analyses or all TruthFit application data from Settings. The account-data action does not delete the Supabase login identity. The frontend requires a separate consent checkbox before sending redacted documents to a provider. Retention cleanup must be scheduled through the deployment platform or the included GitHub Actions workflow. Streamlit's session-only analysis and local JSON tracker remain separate.
+
+## Worker claims and recovery
+
+Apply `alembic upgrade head` before starting updated API and worker processes. Revision
+`0006_worker_claims` adds a processing deadline. Stop old workers during this rollout;
+older worker code does not use the atomic claim or terminal-write guard.
+
+Only one worker may claim a pending run. Processing has a fixed ten-minute deadline
+(the RQ job timeout remains four minutes). A late worker cannot save after its deadline
+or after recovery marks the run failed. No automatic provider replay is performed.
+Users retry by starting a new review, with a new idempotency key and normal quota usage.
+
+Run `python scripts/recover_stalled_analyses.py` every ten minutes through the host's
+scheduler, or enable the included `analysis-recovery.yml` workflow using the existing
+`TRUTHFIT_PRODUCTION_DATABASE_URL` secret. GitHub schedules may be delayed; use the host's
+scheduler for tighter recovery timing. Recovery marks pending runs older than fifteen
+minutes and expired processing runs failed, in batches of up to 500. It also handles
+pre-migration processing runs without deadlines once they are fifteen minutes old.
+Run again for additional batches. Retention cleanup remains a separate daily job.
+
+The database-to-queue publication gap still exists: recovery makes an abandoned run
+visible as failed, but does not provide transactional outbox delivery or exactly-once
+provider execution. Hosted PostgreSQL and scheduler verification remain release gates.

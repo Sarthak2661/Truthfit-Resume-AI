@@ -178,10 +178,9 @@ def process_analysis_run(run_id: str, payload_data: dict, request_id: str) -> No
     started_at = perf_counter()
 
     with session_scope() as session:
-        run = repositories.get_analysis_run_internal(session, run_id)
-        if run is None or run.status not in {"pending", "processing"}:
+        if not repositories.claim_analysis_run(session, run_id):
             return
-        repositories.mark_analysis_run_processing(session, run)
+        run = repositories.get_analysis_run_internal(session, run_id)
         repositories.add_agent_event(
             session=session,
             analysis_run_id=run.id,
@@ -226,7 +225,7 @@ def process_analysis_run(run_id: str, payload_data: dict, request_id: str) -> No
         latency_ms = int((perf_counter() - started_at) * 1000)
 
         with session_scope() as session:
-            run = repositories.get_analysis_run_internal(session, run_id)
+            run = repositories.lock_active_analysis_run(session, run_id)
             if run is None:
                 return
             repositories.complete_analysis_run(session, run, normalized)
@@ -285,9 +284,10 @@ def _record_analysis_failure(
     error_type: str,
     error_message: str,
     started_at: float,
+    expected_status: str = "processing",
 ) -> None:
     with session_scope() as session:
-        run = repositories.get_analysis_run_internal(session, run_id)
+        run = repositories.lock_active_analysis_run(session, run_id, expected_status)
         if run is None:
             return
         repositories.fail_analysis_run(
@@ -305,6 +305,7 @@ def fail_pending_analysis(run_id: str, error_message: str) -> None:
         error_type="analysis_queue_error",
         error_message=error_message,
         started_at=perf_counter(),
+        expected_status="pending",
     )
 
 

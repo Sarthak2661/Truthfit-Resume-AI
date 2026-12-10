@@ -1,6 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update, and_, or_
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -173,6 +173,45 @@ def complete_analysis_run(session: Session, run: AnalysisRun, analysis: dict) ->
     replace_skill_gap_records(session, run.id, run.user_id, analysis)
     session.flush()
     return run
+
+
+def claim_analysis_run(session: Session, run_id: str) -> bool:
+    now = datetime.now(timezone.utc)
+    claimed = session.execute(
+        update(AnalysisRun).where(AnalysisRun.id == run_id, AnalysisRun.status == "pending")
+        .values(status="processing", processing_deadline=now + timedelta(minutes=10))
+        .returning(AnalysisRun.id)
+    ).scalar_one_or_none()
+    return claimed is not None
+
+
+def lock_active_analysis_run(session: Session, run_id: str, expected_status: str = "processing") -> AnalysisRun | None:
+    # Conditional UPDATE locks the row until terminal state and child records commit.
+    conditions = [AnalysisRun.id == run_id, AnalysisRun.status == expected_status]
+    if expected_status == "processing":
+        conditions.append(AnalysisRun.processing_deadline > datetime.now(timezone.utc))
+    locked = session.execute(update(AnalysisRun).where(*conditions)
+                             .values(status=expected_status).returning(AnalysisRun.id)).scalar_one_or_none()
+    return session.get(AnalysisRun, locked, populate_existing=True) if locked else None
+
+
+def recover_stalled_analyses(session: Session, now: datetime | None = None) -> int:
+    now = now or datetime.now(timezone.utc)
+    stale = or_(
+        and_(AnalysisRun.status == "pending", AnalysisRun.created_at <= now - timedelta(minutes=15)),
+        and_(AnalysisRun.status == "processing", or_(AnalysisRun.processing_deadline <= now,
+             and_(AnalysisRun.processing_deadline.is_(None), AnalysisRun.created_at <= now - timedelta(minutes=15)))),
+    )
+    ids = list(session.scalars(select(AnalysisRun.id).where(stale).limit(500)))
+    count = 0
+    for run_id in ids:
+        locked = session.execute(update(AnalysisRun).where(AnalysisRun.id == run_id, stale)
+                                 .values(status="failed").returning(AnalysisRun.id)).scalar_one_or_none()
+        if locked:
+            run = session.get(AnalysisRun, locked, populate_existing=True)
+            fail_analysis_run(session, run, "analysis_stalled", "Analysis timed out. Start a new review to retry.")
+            count += 1
+    return count
 
 
 def mark_analysis_run_processing(session: Session, run: AnalysisRun) -> AnalysisRun:

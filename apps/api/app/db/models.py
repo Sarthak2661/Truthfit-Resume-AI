@@ -87,6 +87,7 @@ class AnalysisRun(Base):
     provider: Mapped[str] = mapped_column(String(80), nullable=False)
     model: Mapped[str] = mapped_column(String(120), nullable=False)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    processing_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     prompt_version: Mapped[str] = mapped_column(String(32), default="v1", nullable=False)
     schema_version: Mapped[str] = mapped_column(String(32), default="v1", nullable=False)

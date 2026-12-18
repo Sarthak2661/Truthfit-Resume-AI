@@ -35,6 +35,12 @@ test("resume upload, analysis, and tracker workflow", async ({ page }) => {
   await page.getByLabel("Job status").selectOption("Applied");
   await expect(page.getByText("Saved to tracker.")).toBeVisible();
 
+  await page.getByRole("link", { name: "Analyze", exact: true }).click();
+  await expect(page.getByText(/Resume ready:/)).toBeVisible();
+  await expect(page.getByLabel("Paste JD")).toHaveValue("");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Parse Resume" })).toBeEnabled();
+  await expect(page.getByText(/Resume ready:/)).toHaveCount(0);
   await page.goto("/tracker");
   await expect(page.getByRole("heading", { name: "Tracked opportunities" })).toBeVisible();
   await expect(page.getByText("Data Engineer").first()).toBeVisible();

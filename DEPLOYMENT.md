@@ -221,3 +221,15 @@ Run again for additional batches. Retention cleanup remains a separate daily job
 The database-to-queue publication gap still exists: recovery makes an abandoned run
 visible as failed, but does not provide transactional outbox delivery or exactly-once
 provider execution. Hosted PostgreSQL and scheduler verification remain release gates.
+
+## Master resumes (Next.js + FastAPI)
+
+Apply Alembic revision 0007_master_resume before enabling the new client.
+Use Supabase authentication and configure provider credentials only on the API
+and worker. Both background and RQ submissions reject browser credentials.
+Session masters live in React memory across in-app navigation and reset on
+reload or sign-out. Saved masters contain the encrypted parse result including
+filename and extracted text, not the uploaded binary. Configure the retention
+encryption key above and schedule cleanup. Saved masters expire on the completed
+analysis retention schedule measured from save time. Deleting a master leaves
+redacted review history intact. Delete account data to remove both.

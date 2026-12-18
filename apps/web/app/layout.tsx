@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import "./globals.css";
+import { MasterSession } from "../components/MasterSession";
 import { AuthControls } from "../components/AuthControls";
 import { ThemeToggle } from "../components/ThemeToggle";
 
@@ -53,7 +54,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <AuthControls />
             </nav>
           </header>
-          <main className="main">{children}</main>
+          <main className="main"><MasterSession>{children}</MasterSession></main>
           <footer className="site-footer">
             <span>TruthFit Resume AI</span>
             <nav aria-label="Support and legal links">

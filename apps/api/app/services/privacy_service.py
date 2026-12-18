@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+from sqlalchemy import delete
+from apps.api.app.db.models import MasterResume
 from apps.api.app.auth import CurrentUser
 from apps.api.app.config import daily_analysis_quota, retention_cleanup_enabled, retention_days
 from apps.api.app.db import repositories
@@ -57,6 +59,7 @@ def cleanup_expired_data() -> dict[str, int]:
 
     totals = {"analyses": 0, "resumes": 0, "jobs": 0}
     with session_scope() as session:
+        totals["resumes"] += session.execute(delete(MasterResume).where(MasterResume.expires_at <= datetime.now(timezone.utc))).rowcount
         for run in repositories.expired_analysis_runs(session, datetime.now(timezone.utc)):
             deleted = repositories.delete_analysis_run(session, run)
             for key in totals:

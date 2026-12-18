@@ -831,3 +831,29 @@ def test_rq_queue_rejects_browser_api_keys_before_creating_run(monkeypatch, tmp_
 
     assert response.status_code == 400
     assert api.get("/analysis").json()["analyses"] == []
+
+
+def test_master_resume_is_opt_in_encrypted_and_owned(tmp_path, monkeypatch):
+    import base64
+    import os
+    from apps.api.app.db.database import session_scope
+    from apps.api.app.db.models import MasterResume
+
+    monkeypatch.setenv("TRUTHFIT_RETENTION_ENCRYPTION_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
+    api = client(tmp_path)
+    path = "/resumes/master"
+    parsed = api.post("/resumes/parse", files={"file": ("private.txt", b"Python developer with SQL experience", "text/plain")}).json()
+    assert api.get(path).json() is None
+    assert api.put(path, json=parsed).status_code == 200
+    with session_scope() as session:
+        row = session.query(MasterResume).one()
+        assert "private.txt" not in row.ciphertext and "Python" not in row.ciphertext
+    api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
+    assert api.get(path).json() is None
+    assert api.delete(path).status_code == 204
+    api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_A
+    assert api.get(path).json()["resume"] == parsed
+    assert api.put(path, json={**parsed, "filename": "new.txt"}).is_success
+    assert api.get(path).json()["resume"]["filename"] == "new.txt"
+    assert api.delete("/account/data").is_success
+    assert api.get(path).json() is None

@@ -2,7 +2,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTT
 
 from apps.api.app.auth import CurrentUser, get_current_user
 from apps.api.app.analysis_queue import enqueue_analysis
-from apps.api.app.config import analysis_queue_backend, max_page_size
+from apps.api.app.config import max_page_size
+from apps.api.app.master import master_router
 
 from apps.api.app.schemas import (
     AnalysisRunRequest,
@@ -43,6 +44,7 @@ from apps.api.app.services.privacy_service import (
 )
 
 router = APIRouter()
+router.include_router(master_router)
 
 
 @router.get("/health", response_model=HealthResponse, tags=["system"])
@@ -95,11 +97,10 @@ def run_analysis_endpoint(
         pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]+$",
     ),
 ) -> AnalysisRunResponse:
-    use_server_key = analysis_queue_backend() == "rq"
-    if use_server_key and payload.api_key:
+    if payload.api_key:
         raise HTTPException(
             status_code=400,
-            detail="Public queued analysis uses server-managed provider credentials. Remove the BYOK key.",
+            detail="Analysis uses server-managed provider credentials.",
         )
     accepted = create_pending_analysis(
         payload=payload,
@@ -113,7 +114,7 @@ def run_analysis_endpoint(
         enqueue_analysis(
             background_tasks=background_tasks,
             run_id=accepted.run_id,
-            payload=build_analysis_task_payload(payload, server_managed_key=use_server_key),
+            payload=build_analysis_task_payload(payload, server_managed_key=True),
             request_id=request.state.request_id,
         )
     except Exception as exc:
@@ -175,6 +176,8 @@ def tailor_endpoint(
     payload: TailorRequest,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> TailorResponse:
+    if payload.api_key:
+        raise HTTPException(400, "Provider credentials are managed by the server.")
     return tailor_resume(
         payload=payload,
         request_id=request.state.request_id,

@@ -109,6 +109,7 @@ class AnalysisRun(Base):
 
 class Evidence(Base):
     __tablename__ = "evidence"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     analysis_run_id: Mapped[str] = mapped_column(ForeignKey("analysis_runs.id"), index=True, nullable=False)
@@ -123,6 +124,7 @@ class Evidence(Base):
 
 class AgentEvent(Base):
     __tablename__ = "agent_events"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     analysis_run_id: Mapped[str] = mapped_column(ForeignKey("analysis_runs.id"), index=True, nullable=False)
@@ -152,3 +154,12 @@ class SkillGap(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     analysis_run: Mapped[AnalysisRun] = relationship(back_populates="skill_gaps")
+
+
+class MasterResume(Base):
+    __tablename__ = "master_resumes"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    ciphertext: Mapped[str] = mapped_column(Text)
+    nonce: Mapped[str] = mapped_column(String(255))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

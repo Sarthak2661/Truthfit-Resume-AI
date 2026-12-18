@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { useMaster, type ResumeParseResult } from "../../components/MasterSession";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { authenticatedFetch } from "../../lib/authenticated-fetch";
@@ -15,32 +17,44 @@ type JobParseResult = {
   preferred_requirements: string[];
 };
 
-type ResumeParseResult = {
-  filename: string;
-  text: string;
-  redacted_text: string;
-  redacted_char_count: number;
-  sections: Record<string, string>;
-  ats_formatting_checks: AtsFormattingCheck[];
-};
-
-type AtsFormattingCheck = {
-  check: string;
-  status: string;
-  severity: string;
-  detail: string;
-  recommendation: string;
-};
-
 export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) {
   const resumeFormRef = useRef<HTMLFormElement>(null);
   const jobFormRef = useRef<HTMLFormElement>(null);
   const analysisFormRef = useRef<HTMLFormElement>(null);
   const analysisRequestRef = useRef<{ fingerprint: string; key: string } | null>(null);
   const [job, setJob] = useState<JobParseResult | null>(null);
-  const [resume, setResume] = useState<ResumeParseResult | null>(null);
-  const [resumeText, setResumeText] = useState("");
-  const [resumeFileName, setResumeFileName] = useState("api-resume.txt");
+  const router = useRouter();
+  const { resume, setResume, expires, setExpires, ready } = useMaster();
+  const resumeText = resume?.text ?? "";
+  const resumeFileName = resume?.filename ?? "";
+  const [saving, setSaving] = useState(false);
+
+  async function updateMaster(remove: boolean) {
+    if (remove && !window.confirm("Delete the master resume? Existing analysis history is separate.")) return;
+    setSaving(true);
+    setError("");
+    try {
+      if (!remove || expires) {
+        const response = await authenticatedFetch("/resumes/master", remove ? { method: "DELETE" } : {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(resume),
+        });
+        if (!response.ok) throw new Error();
+        if (!remove) setExpires((await response.json()).expires_at);
+      }
+      if (remove) {
+        setResume(null);
+        setExpires("");
+        resumeFormRef.current?.reset();
+        analysisRequestRef.current = null;
+        setAnalysisConsent(false);
+      }
+    } catch {
+      setError("Could not update encrypted storage. Your current resume is unchanged.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const [jobTextInput, setJobTextInput] = useState("");
   const [jobLinkInput, setJobLinkInput] = useState("");
   const [jobTitleInput, setJobTitleInput] = useState("");
@@ -48,8 +62,6 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
   const [targetRegion, setTargetRegion] = useState("US");
   const [provider, setProvider] = useState(providers[0]?.name ?? "Gemini");
   const [model, setModel] = useState(providers[0]?.default_model ?? "");
-  const [apiKey, setApiKey] = useState("");
-  const [retainOriginal, setRetainOriginal] = useState(false);
   const [analysisConsent, setAnalysisConsent] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -108,9 +120,18 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
       }
 
       const parsed = (await response.json()) as ResumeParseResult;
+      if (expires) {
+        if (!window.confirm("Replace your encrypted master with this resume?")) return;
+        const saved = await authenticatedFetch("/resumes/master", {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(parsed),
+        });
+        if (!saved.ok) { setError("Replacement failed. Your saved resume is unchanged."); return; }
+        setExpires((await saved.json()).expires_at);
+      }
       setResume(parsed);
-      setResumeText(parsed.text);
-      setResumeFileName(parsed.filename);
+      setAnalysisConsent(false);
+      analysisRequestRef.current = null;
+      resumeFormRef.current?.reset();
     } catch {
       setError("Resume parsing could not start in this browser. Refresh the page and try again.");
     } finally {
@@ -191,8 +212,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
         user_projects: form.get("user_projects"),
         provider,
         model,
-        api_key: apiKey,
-        retain_original_resume: retainOriginal,
+        retain_original_resume: false,
         analysis_consent: analysisConsent,
         consent_version: "2026-11-04",
         resume_formatting_checks: resume?.ats_formatting_checks ?? [],
@@ -218,7 +238,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
       }
 
       const created = await response.json();
-      window.location.assign(`/analysis/${created.run_id}`);
+      router.push(`/analysis/${created.run_id}`);
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -230,17 +250,37 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
     }
   }
 
+  if (!ready) return <p>Checking saved resume...</p>;
+
   return (
     <div className="grid two">
       <form className="card form" ref={resumeFormRef} onSubmit={(event) => event.preventDefault()}>
         <span className="section-label">Resume</span>
-        <h3>Upload and redact</h3>
+        <h3>My resume</h3>
+        <p className="muted">Reuse this resume across jobs. Session copies clear on reload or sign-out. Analysis history keeps redacted text separately.</p>
+        {resume && <>
+          <strong>{resume.filename} · Active</strong>
+          <small>{expires ? "Encrypted copy expires " + new Date(expires).toLocaleDateString() : "Session only"}</small>
+          <details><summary>Preview extracted text</summary>
+            <textarea className="textarea" readOnly value={resume.text} aria-label="Original resume text" />
+            <p>Redacted preview</p>
+            <textarea className="textarea" readOnly value={resume.redacted_text} aria-label="Redacted resume text" />
+          </details>
+          {!expires && <button type="button" className="button secondary" disabled={saving || parsingResume} onClick={() => updateMaster(false)}>Save encrypted to my account</button>}
+          <button type="button" className="button secondary" disabled={saving || parsingResume} onClick={() => updateMaster(true)}>Delete master resume</button>
+          <button type="button" className="button" onClick={() => {
+            setJob(null); setJobTextInput(""); setJobLinkInput(""); setCompanyInput(""); setJobTitleInput("");
+            setAnalysisConsent(false); setError(""); analysisRequestRef.current = null;
+            jobFormRef.current?.reset(); analysisFormRef.current?.reset();
+            jobFormRef.current?.scrollIntoView();
+          }}>Analyze another job description</button>
+        </>}
         <label className="field">
           <span>Resume file</span>
           <input className="input" name="file" type="file" accept=".pdf,.docx,.txt" required />
         </label>
-        <button className="button secondary" type="button" onClick={parseResume} disabled={parsingResume}>
-          {parsingResume ? "Parsing resume..." : "Parse Resume"}
+        <button className="button secondary" type="button" onClick={parseResume} disabled={!ready || saving || parsingResume}>
+          {parsingResume ? "Parsing resume..." : resume ? "Replace resume" : "Parse Resume"}
         </button>
         {resume || resumeText ? (
           <div className="success">
@@ -390,22 +430,6 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
             ))}
           </select>
         </label>
-        <label className="field">
-          <span>Provider API key</span>
-          <input className="input" value={apiKey} onChange={(event) => setApiKey(event.target.value)} type="password" />
-          <small className="muted">Kept in this page's memory only and cleared when the page closes.</small>
-        </label>
-        <label className="privacy-retention-option">
-          <input
-            checked={retainOriginal}
-            onChange={(event) => setRetainOriginal(event.target.checked)}
-            type="checkbox"
-          />
-          <span>
-            <strong>Retain encrypted original resume</strong>
-            <small className="muted">Off by default. The redacted version is stored either way.</small>
-          </span>
-        </label>
         <label className="privacy-retention-option analysis-consent">
           <input
             aria-label="Analysis consent"
@@ -432,7 +456,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
         </label>
         <input name="job_description" type="hidden" value={job?.text ?? ""} />
         <input name="job_link" type="hidden" value={job?.job_link ?? ""} />
-        <button className="button" type="button" onClick={runAnalysis} disabled={loading || !resumeText || !job || !analysisConsent}>
+        <button className="button" type="button" onClick={runAnalysis} disabled={loading || saving || parsingResume || !resumeText || !job || !analysisConsent}>
           {loading ? "Running analysis..." : "Run Analysis"}
         </button>
         {error ? <div className="alert">{error}</div> : null}

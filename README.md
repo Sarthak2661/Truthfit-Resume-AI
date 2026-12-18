@@ -19,6 +19,17 @@ The repository currently contains two interfaces:
 - **Streamlit v1** is the deployed portfolio demo with no-API sample data, chat, PDF export, and a local job tracker.
 - **Next.js + FastAPI** is the newer product interface with combined resume/JD review, persisted analyses, Apply Readiness, inline tailoring, and an API-backed Kanban tracker. It currently runs locally and is not yet publicly deployed.
 
+### Phase 1 - Master resume and session management
+
+In the authenticated Next.js app, open **Analyze**, upload a PDF, DOCX or TXT file and choose **Parse Resume**. Preview the original extracted text and the redacted version. **Analyze another job description** clears the job fields and keeps the same master resume. You can replace or delete it at any time.
+
+- By default the master lives in page memory across in-app navigation. Reloading or signing out clears the session copy.
+- **Save encrypted to my account** stores the extracted content and metadata, not the uploaded file. The encrypted copy expires on the completed-analysis retention schedule. Deleting the master leaves separate redacted analysis history intact. Use account data deletion to remove both.
+- Apply migration `0007_master_resume` before starting the updated API. Configure Supabase authentication, server-side provider keys, the retention encryption key and scheduled cleanup as described in [Deployment](DEPLOYMENT.md).
+
+The public Streamlit demo is separate. Hosted verification is pending. Phase 2 (the central evidence bank) is outside this release.
+
+
 ## Current Product Status
 
 The following security and reliability features are implemented. Hosted deployment and live-service verification remain separate release checks:
@@ -28,7 +39,7 @@ The following security and reliability features are implemented. Hosted deployme
 | Reliability Phase 0: containment | Complete | Production API URL validation, environment-driven CORS, recoverable client errors, removal of public development labels, and fail-fast production configuration. |
 | Reliability Phase 1: authentication and ownership | Complete | Supabase email authentication, JWT verification in FastAPI, protected product routes, authenticated user mapping, user-scoped repositories, cross-account `404` responses, and ownership isolation tests. |
 | Reliability Phase 2: analysis lifecycle | Complete | Durable pending, processing, completed, and failed states; `202 Accepted` analysis requests; client polling; typed provider errors; independently committed failure events; and Redis/RQ production dispatch. |
-| Privacy Phase 3: retention and deletion | Complete | Redacted-only default persistence, optional AES-GCM encrypted originals, per-analysis and account-data deletion, configurable expiry, cleanup tooling, and memory-only browser BYOK credentials. |
+| Privacy Phase 3: retention and deletion | Complete | Redacted-only default persistence, optional AES-GCM encrypted originals, per-analysis and account-data deletion, configurable expiry, cleanup tooling, and server-managed FastAPI provider credentials. |
 | LLM Phase 4: boundary and schema hardening | Complete | Strict nested Pydantic contracts, generated JSON Schema, fail-closed provider validation, untrusted-document delimiters, and malformed-output and prompt-injection tests. |
 | API Phase 5: hardening and scale | Complete | Streamed upload limits, request deadlines, Redis-backed production rate limits, trusted hosts, security headers, bounded pagination, idempotent analysis creation, and SQL-backed skill-gap aggregation. |
 | Verification Phase 6: production checks | Complete | PostgreSQL service-container tests, Playwright product journeys, bounded load scenarios, adversarial security tests, and versioned LLM evaluation fixtures. |
@@ -101,7 +112,7 @@ For the detailed current architecture, target v2 architecture, migration plan, a
 - Upload a resume as PDF, DOCX, or TXT.
 - Upload or paste a job description on the same review screen.
 - Add the original job posting link.
-- Choose Gemini, Claude, OpenAI, or Perplexity with a bring-your-own-key setup.
+- Choose Gemini, Claude, OpenAI, or Perplexity with server-managed keys in FastAPI or a temporary key in Streamlit.
 - Extract hard requirements, preferred signals, role metadata, and ATS formatting risks.
 - Generate a structured fit review with explainable scores, evidence, risks, and priority fixes.
 - Review Apply Readiness, score drivers, requirement coverage, missing proof, and unsupported claims.
@@ -278,7 +289,7 @@ pip install -r requirements.txt
 pip install -r requirements-dev.txt
 ```
 
-Copy `.env.example` to `.env` for local development, or enter a temporary provider key in the interface:
+Copy `.env.example` to `.env` for local development, or enter a temporary provider key in the Streamlit interface:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key_here
@@ -307,7 +318,7 @@ SUPABASE_JWT_AUDIENCE=authenticated
 TRUTHFIT_ANALYSIS_QUEUE=background
 ```
 
-For a public API deployment, use `TRUTHFIT_ANALYSIS_QUEUE=rq`, set `REDIS_URL`, and run an RQ worker. RQ mode rejects browser-provided keys and strips key fields before enqueueing; keep Redis private and encrypted because queued jobs still contain sensitive analysis metadata.
+For a public API deployment, use `TRUTHFIT_ANALYSIS_QUEUE=rq`, set `REDIS_URL`, and run an RQ worker. FastAPI rejects browser-provided keys in both queue modes and strips key fields before enqueueing; keep Redis private and encrypted because queued jobs still contain sensitive analysis metadata.
 
 The current provider catalog is returned by `GET /providers` and is the source of truth for both interfaces. Retired model IDs are rejected before an analysis is created.
 

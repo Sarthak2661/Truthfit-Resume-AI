@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from apps.api.app.db.models import (
+    MasterResume,
     AgentEvent,
     AnalysisRun,
     DailyAnalysisUsage,
@@ -337,6 +338,7 @@ def delete_user_data(session: Session, user: User) -> dict[str, int]:
     totals["resumes"] += int(session.execute(delete(Resume).where(Resume.user_id == user.id)).rowcount or 0)
     totals["jobs"] += int(session.execute(delete(Job).where(Job.user_id == user.id)).rowcount or 0)
     session.execute(delete(DailyAnalysisUsage).where(DailyAnalysisUsage.user_id == user.id))
+    totals["resumes"] += session.execute(delete(MasterResume).where(MasterResume.user_id == user.id)).rowcount
     session.delete(user)
     session.flush()
     return totals
@@ -355,6 +357,7 @@ def add_evidence_records(session: Session, analysis_run_id: str, analysis: dict)
             continue
         records.append(
             Evidence(
+                user_id=session.get(AnalysisRun, analysis_run_id).user_id,
                 analysis_run_id=analysis_run_id,
                 requirement=str(item.get("finding") or item.get("requirement") or ""),
                 resume_evidence=str(item.get("resume_evidence") or item.get("evidence") or ""),
@@ -369,6 +372,7 @@ def add_evidence_records(session: Session, analysis_run_id: str, analysis: dict)
             continue
         records.append(
             Evidence(
+                user_id=session.get(AnalysisRun, analysis_run_id).user_id,
                 analysis_run_id=analysis_run_id,
                 requirement=str(item.get("requirement") or item.get("finding") or ""),
                 resume_evidence=str(item.get("resume_evidence") or item.get("evidence") or ""),
@@ -395,6 +399,7 @@ def add_agent_event(
     estimated_cost_micros: int | None = None,
 ) -> AgentEvent:
     event = AgentEvent(
+        user_id=session.get(AnalysisRun, analysis_run_id).user_id,
         analysis_run_id=analysis_run_id,
         agent_name=agent_name,
         status=status,

@@ -4,6 +4,9 @@ import hashlib
 import json
 from time import perf_counter
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select
+from apps.api.app.db.models import AnalysisRun
+from source.services.job_tracker import _posting_url
 
 from apps.api.app.db.database import session_scope
 from apps.api.app.db import repositories
@@ -46,6 +49,7 @@ def create_pending_analysis(
     current_user: CurrentUser,
     idempotency_key: str | None = None,
 ) -> AnalysisRunResponse:
+    posting_key = None
     provider = payload.provider
     model = payload.model or PROVIDER_MODELS[provider][0]
     request_fingerprint = _analysis_request_fingerprint(payload)
@@ -69,6 +73,17 @@ def create_pending_analysis(
                     return _analysis_run_response(existing, request_id, replayed=True)
 
             now = datetime.now(timezone.utc)
+            if payload.create_application:
+                identity = _posting_url(payload.job_link) or json.dumps([
+                    " ".join(value.casefold().split()) for value in
+                    (payload.company, payload.job_title, payload.job_description)
+                ])
+                owner_id = user.id
+                posting_key = hashlib.sha256(f"{owner_id}:{identity}".encode()).hexdigest()
+                existing = session.scalar(select(AnalysisRun).where(
+                    AnalysisRun.user_id == owner_id, AnalysisRun.posting_key == posting_key))
+                if existing:
+                    return _analysis_run_response(existing, request_id, replayed=True)
             start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
             limit = daily_analysis_quota()
             used = repositories.consume_daily_analysis_quota(
@@ -113,6 +128,7 @@ def create_pending_analysis(
                 consent_version=(ANALYSIS_CONSENT_VERSION if payload.analysis_consent else None),
                 consented_at=now if payload.analysis_consent else None,
             )
+            run.posting_key = posting_key
             repositories.add_agent_event(
                 session=session,
                 analysis_run_id=run.id,
@@ -121,6 +137,12 @@ def create_pending_analysis(
             )
             run_id = run.id
     except IntegrityError:
+        if posting_key:
+            with session_scope() as session:
+                existing = session.scalar(select(AnalysisRun).where(
+                    AnalysisRun.user_id == owner_id, AnalysisRun.posting_key == posting_key))
+                if existing:
+                    return _analysis_run_response(existing, request_id, replayed=True)
         if not idempotency_key:
             raise
         with session_scope() as session:
@@ -229,6 +251,8 @@ def process_analysis_run(run_id: str, payload_data: dict, request_id: str) -> No
             if run is None:
                 return
             repositories.complete_analysis_run(session, run, normalized)
+            if run.posting_key:
+                repositories.update_tracker_status(session, run, "Saved")
             repositories.add_evidence_records(session, run.id, normalized)
             repositories.add_agent_event(
                 session=session,

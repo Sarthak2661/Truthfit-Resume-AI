@@ -4,6 +4,7 @@ from apps.api.app.auth import CurrentUser, get_current_user
 from apps.api.app.analysis_queue import enqueue_analysis
 from apps.api.app.config import max_page_size
 from apps.api.app.master import master_router
+from apps.api.app.applications import applications
 
 from apps.api.app.schemas import (
     AnalysisRunRequest,
@@ -45,6 +46,7 @@ from apps.api.app.services.privacy_service import (
 
 router = APIRouter()
 router.include_router(master_router)
+router.include_router(applications)
 
 
 @router.get("/health", response_model=HealthResponse, tags=["system"])

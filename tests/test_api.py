@@ -900,3 +900,46 @@ def test_private_profile_sources_and_ownership(tmp_path, monkeypatch):
     assert api.post("/profile/certificate", files={"file": ("cert.txt", b"Example certification", "text/plain")}).is_success
     assert api.delete(master).is_success
     assert api.get("/profile/contributions").json() == []
+
+
+def test_independent_applications(monkeypatch, tmp_path):
+    from apps.api.app.services import analysis_service
+
+    def analyze(**kwargs):
+        result = sample_analysis()
+        result["skills_analysis"] = {
+            "matched_skills": [{"skill": "Python", "resume_evidence": "Python ETL", "evidence_status": "Supported"}],
+            "missing_skills": [{"skill": "Airflow"}],
+        }
+        return result
+
+    monkeypatch.setattr(analysis_service, "generate_resume_analysis", analyze)
+    api = client(tmp_path)
+
+    def submit(link, jd):
+        return api.post("/analysis/run", json=dict(
+            create_application=True, resume_text="Skills: Python ETL SQL", job_description=jd,
+            job_title="Engineer", company="Example", job_link="https://example.org/jobs/" + link,
+        )).json()["run_id"]
+
+    jd = "Required: Python and SQL. Preferred: Airflow automation."
+    a = submit("1", jd)
+    assert submit("1/?utm_source=test", jd) == a
+    b = submit("2", "Required: SQL and Airflow")
+    assert b != a
+    result = api.get("/applications").json()
+    assert [row["id"] for row in result["rows"]] == [a, b]
+    assert result["rows"][0]["supported"] == ["python"]
+    assert result["rows"][0]["mandatory"] and result["rows"][0]["preferred"]
+    assert result["recurring"] == {"airflow": 2}
+    path = "/applications/" + a
+    draft = {"version": 0, "text": "Skills: SQL"}
+    assert api.post(path, json=draft).is_success
+    assert api.post(path, json=draft).status_code == 409
+    assert api.post(path, json={**draft, "version": 1, "ready": True}).is_success
+    assert api.get("/applications/" + b).json()["versions"] == []
+    assert api.get(path).json()["versions"][1]["state"] == "Ready"
+    api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
+    assert api.get("/applications").json()["rows"] == []
+    assert api.get(path).status_code == 404
+    assert api.post(path, json=draft).status_code == 404

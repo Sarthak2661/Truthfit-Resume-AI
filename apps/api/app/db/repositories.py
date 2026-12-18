@@ -228,6 +228,7 @@ def fail_analysis_run(
     error_message: str,
     latency_ms: int = 0,
 ) -> AnalysisRun:
+    run.posting_key = None
     run.status = "failed"
     run.result_json = {"error": {"type": error_type, "message": error_message}}
     run.completed_at = datetime.now(timezone.utc)

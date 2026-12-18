@@ -203,6 +203,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
       const jobLink = job?.job_link || String(form.get("job_link") ?? "");
 
       const payload = {
+        create_application: true,
         resume_text: resumeText,
         resume_file_name: resumeFileName,
         job_description: jobDescription,
@@ -329,14 +330,14 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
         <h3>Extract requirements</h3>
         <label className="field">
           <span>Job file</span>
-          <input className="input" name="file" type="file" accept=".pdf,.docx,.txt" />
+          <input className="input" name="file" type="file" accept=".pdf,.docx,.txt" onChange={() => { setJob(null); setAnalysisConsent(false); }} />
         </label>
         <label className="field">
           <span>Paste JD</span>
           <textarea
             className="textarea"
             name="pasted_text"
-            onChange={(event) => setJobTextInput(event.target.value)}
+            onChange={(event) => { setJob(null); setAnalysisConsent(false); setJobTextInput(event.target.value); }}
             placeholder="Paste the job description here..."
             value={jobTextInput}
           />
@@ -346,7 +347,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
           <input
             className="input"
             name="job_link"
-            onChange={(event) => setJobLinkInput(event.target.value)}
+            onChange={(event) => { setJob(null); setAnalysisConsent(false); setJobLinkInput(event.target.value); }}
             placeholder="https://company.com/careers/job-id"
             value={jobLinkInput}
           />
@@ -367,6 +368,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
       <form className="card form span-full" ref={analysisFormRef} onSubmit={(event) => event.preventDefault()}>
         <span className="section-label">Review setup</span>
         <h3>Run analysis</h3>
+        <p>Each posting creates an application. Repeat postings reopen the existing review. <Link href="/dashboard">Compare applications</Link></p>
         {!resumeText ? <div className="alert">Upload and parse a resume above first.</div> : null}
         {!job ? <div className="alert">Extract the job description above before running the review.</div> : null}
         {job ? (

@@ -41,6 +41,16 @@ Under **Analyze > Additional profile details**, add a personal contribution, imp
 
 Automated chat interviews and evidence-based resume generation remain planned.
 
+### Phase 3 - Multiple job descriptions
+
+In **Analyze**, reuse one master resume for multiple postings. Completed reviews enter the tracker as **Saved**. Open **Dashboard > Compare applications** and select roles to compare mandatory requirements, preferred qualifications, supported skills and recurring gaps.
+
+- Each account has one application per normalized posting URL. Without a link, matching uses company, title and description. Repeat submissions reopen the existing review without using another analysis credit. Failed analyses can be retried.
+- Completed applications rank by supported skills divided by supported plus missing skills, with estimated match as the tie-breaker. A supported skill needs an evidence annotation and a text match in both documents. Scores are internal estimates, not employer ATS scores or hiring probabilities.
+- Choose **Edit** to start from the redacted snapshot or an earlier version. Saving a draft or marking it ready creates a version for that application only. Tracker status remains independent. Versions expire with their analysis.
+
+Apply Alembic migration `0008_applications` before starting the API and workers. The comparison includes new reviews created with `create_application: true` by the Next.js app. Earlier reviews remain in history. Automatic rewriting and document export are separate follow-up work.
+
 
 ## Current Product Status
 

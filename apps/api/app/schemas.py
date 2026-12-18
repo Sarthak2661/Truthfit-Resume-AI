@@ -70,6 +70,7 @@ class AnalysisRunRequest(BaseModel):
     company: str = ""
     resume_formatting_checks: list[dict[str, Any]] = Field(default_factory=list)
     target_region: str = "US"
+    create_application: bool = False
     retain_original_resume: bool = False
     analysis_consent: bool = False
     consent_version: str = ANALYSIS_CONSENT_VERSION

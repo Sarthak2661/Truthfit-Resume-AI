@@ -1,3 +1,4 @@
+import { Applications } from "../../components/Applications";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 
@@ -28,6 +29,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <Link className="button" href="/jobs">Analyze a role</Link>
         </div>
 
+        <Applications />
         <p className="muted">Application counts, follow-ups, resume comparisons, and recent activity use your latest 40 analyses. Average match and recurring skill gaps use all retained completed analyses.</p>
         <div className="section grid four dashboard-kpis">
           <ScoreCard label="Active opportunities" value={active} detail={`${tracked} tracked roles`} />

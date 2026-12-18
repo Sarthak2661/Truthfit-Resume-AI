@@ -857,3 +857,46 @@ def test_master_resume_is_opt_in_encrypted_and_owned(tmp_path, monkeypatch):
     assert api.get(path).json()["resume"]["filename"] == "new.txt"
     assert api.delete("/account/data").is_success
     assert api.get(path).json() is None
+
+
+def test_private_profile_sources_and_ownership(tmp_path, monkeypatch):
+    import base64
+    import os
+    from apps.api.app.profile_facts import confirmed_context, unpack
+    from apps.api.app.db.models import MasterResume
+    from apps.api.app.db.database import session_scope
+
+    monkeypatch.setenv("TRUTHFIT_RETENTION_ENCRYPTION_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
+    api = client(tmp_path)
+    master = "/resumes/master"
+    notes = "/profile/notes"
+    body = {"text": "Built SQL reports", "category": "projects", "source": "chat"}
+    assert api.post(notes, json=body).status_code == 409
+    parsed = api.post("/resumes/parse", files={"file": ("x.txt", b"Projects\nExample\n- Built ETL", "text/plain")}).json()
+    assert api.put(master, json=parsed).is_success
+    result = api.post(notes, json=body).json()
+    assert api.post(notes, json=body).json() == result
+    path = notes + "/" + result["id"]
+    assert not confirmed_context(TEST_USER_A, parsed["text"])
+    assert api.post(path + "/approve").is_success
+    assert confirmed_context(TEST_USER_A, parsed["text"]) == body["text"]
+    assert "Built SQL reports" not in api.get(master).text
+    with session_scope() as session:
+        row = session.query(MasterResume).one()
+        assert any(x["association"] == "Example" and x["status"] == "source_backed" for x in unpack(row)["facts"])
+    api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
+    assert api.put(master, json=parsed).is_success
+    assert api.delete(path).status_code == 404
+    assert api.post(path + "/approve").status_code == 404
+    assert api.get("/profile/contributions").json() == []
+    api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_A
+    assert api.put(master, json={**parsed, "text": "Skills\nSQL"}).is_success
+    assert not confirmed_context(TEST_USER_A, parsed["text"])
+    assert confirmed_context(TEST_USER_A, "Skills\nSQL") == body["text"]
+    assert api.patch(path, json={**body, "text": "Edited"}).is_success
+    assert not confirmed_context(TEST_USER_A, "Skills\nSQL")
+    assert api.delete(path).is_success
+    assert api.post("/profile/github?repository=../bad").status_code == 422
+    assert api.post("/profile/certificate", files={"file": ("cert.txt", b"Example certification", "text/plain")}).is_success
+    assert api.delete(master).is_success
+    assert api.get("/profile/contributions").json() == []

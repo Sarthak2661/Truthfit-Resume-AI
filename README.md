@@ -27,7 +27,19 @@ In the authenticated Next.js app, open **Analyze**, upload a PDF, DOCX or TXT fi
 - **Save encrypted to my account** stores the extracted content and metadata, not the uploaded file. The encrypted copy expires on the completed-analysis retention schedule. Deleting the master leaves separate redacted analysis history intact. Use account data deletion to remove both.
 - Apply migration `0007_master_resume` before starting the updated API. Configure Supabase authentication, server-side provider keys, the retention encryption key and scheduled cleanup as described in [Deployment](DEPLOYMENT.md).
 
-The public Streamlit demo is separate. Hosted verification is pending. Phase 2 (the central evidence bank) is outside this release.
+The public Streamlit demo is separate. Hosted verification is pending.
+
+### Phase 2 - Central evidence bank
+
+Saving an encrypted master resume extracts source-backed lines from recognized sections into a private profile. Session-only uploads do not create a persistent evidence bank. The profile is separate from job analyses.
+
+Under **Analyze > Additional profile details**, add a personal contribution, import a public GitHub repository description using `owner/repository`, or upload a readable PDF, DOCX or TXT certificate. Review, edit, confirm or remove your additions here. The extracted resume ledger stays on the backend.
+
+- Imported descriptions and certificates need confirmation. They do not independently verify authorship or credentials. Editing a contribution resets confirmation in the interface.
+- Replacing the master refreshes resume-derived facts and preserves separate contributions. Deleting the master or letting it expire removes access to both.
+- The existing encrypted master record holds these facts. No additional database migration is required after Phase 1. Back up saved profiles before upgrading because the older reader cannot open the new encrypted payload format.
+
+Automated chat interviews and evidence-based resume generation remain planned.
 
 
 ## Current Product Status

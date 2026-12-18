@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMaster, type ResumeParseResult } from "../../components/MasterSession";
+import { ProfileDetails } from "../../components/ProfileDetails";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { authenticatedFetch } from "../../lib/authenticated-fetch";
@@ -30,7 +31,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
   const [saving, setSaving] = useState(false);
 
   async function updateMaster(remove: boolean) {
-    if (remove && !window.confirm("Delete the master resume? Existing analysis history is separate.")) return;
+    if (remove && !window.confirm("Delete the master resume and all additional profile details? Existing analysis history is separate.")) return;
     setSaving(true);
     setError("");
     try {
@@ -259,6 +260,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
         <h3>My resume</h3>
         <p className="muted">Reuse this resume across jobs. Session copies clear on reload or sign-out. Analysis history keeps redacted text separately.</p>
         {resume && <>
+          {expires && <ProfileDetails key={expires} />}
           <strong>{resume.filename} · Active</strong>
           <small>{expires ? "Encrypted copy expires " + new Date(expires).toLocaleDateString() : "Session only"}</small>
           <details><summary>Preview extracted text</summary>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
+import { RolePack } from "../../../components/RolePack";
 import { ErrorPanel } from "../../../components/ErrorPanel";
 import { FitReviewNav } from "../../../components/FitReviewNav";
 import { ScoreCard } from "../../../components/ScoreCard";
@@ -323,6 +324,7 @@ export default async function AnalysisDetailPage({ params }: PageProps) {
         </div>
 
         <FitReviewNav />
+        <RolePack pack={analysis.role_pack} />
 
         <div className="section analysis-score-grid">
           <ScoreCard featured label="Overall match" value={`${overallScore}/100`} detail={scores.match_label} />

@@ -35,6 +35,7 @@ def generate_resume_analysis(
     model: str = "gemini-3.8-flash",
     api_key: str = "",
     with_metadata: bool = False,
+    formatting_guidance: str = "",
 ) -> dict:
     request_id = new_request_id()
     resume_text = resume_text[:8000]
@@ -47,6 +48,9 @@ def generate_resume_analysis(
         include_cover_letter=include_cover_letter,
         user_projects=user_projects,
     )
+
+    if formatting_guidance:
+        prompt += "\n\n" + formatting_guidance
 
     try:
         with timed_operation(

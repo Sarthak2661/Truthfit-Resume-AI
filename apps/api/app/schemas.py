@@ -70,6 +70,9 @@ class AnalysisRunRequest(BaseModel):
     company: str = ""
     resume_formatting_checks: list[dict[str, Any]] = Field(default_factory=list)
     target_region: str = "US"
+    industry: str = Field(default="", max_length=100)
+    employer_domain: str = Field(default="", max_length=253)
+    external_research: bool = False
     create_application: bool = False
     retain_original_resume: bool = False
     analysis_consent: bool = False
@@ -87,7 +90,7 @@ class AnalysisRunRequest(BaseModel):
     @classmethod
     def validate_target_region(cls, value: str) -> str:
         region = (value or "US").strip()
-        supported = {"US", "India", "GCC", "Canada/Europe"}
+        supported = {"US", "India", "UAE", "GCC", "Canada/Europe"}
         if region not in supported:
             raise ValueError(f"Unsupported target region: {region}")
         return region
@@ -233,6 +236,11 @@ class DataDeletionResponse(BaseModel):
 
 
 class TailorRequest(BaseModel):
+    target_region: str = Field(default="US", pattern="^(US|India|UAE|GCC|Canada/Europe)$")
+    job_title: str = Field(default="", max_length=150)
+    industry: str = Field(default="", max_length=100)
+    employer_domain: str = Field(default="", max_length=253)
+    external_research: bool = False
     analysis: dict[str, Any] | None = None
     resume_text: str = ""
     job_description: str = ""
@@ -256,6 +264,7 @@ class TailorRequest(BaseModel):
 
 
 class TailorResponse(BaseModel):
+    role_pack: dict[str, Any] | None = None
     request_id: str
     tailored_resume_content: dict[str, Any]
     before_after_bullets: list[dict[str, Any]]

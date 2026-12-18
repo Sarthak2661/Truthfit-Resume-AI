@@ -219,6 +219,9 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
         consent_version: "2026-11-04",
         resume_formatting_checks: resume?.ats_formatting_checks ?? [],
         target_region: targetRegion,
+        industry: form.get("industry"),
+        employer_domain: form.get("employer_domain"),
+        external_research: form.get("external_research") === "on",
       };
       const fingerprint = JSON.stringify(payload);
       if (analysisRequestRef.current?.fingerprint !== fingerprint) {
@@ -413,11 +416,21 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
             <select className="select" value={targetRegion} onChange={(event) => setTargetRegion(event.target.value)}>
               <option>US</option>
               <option>India</option>
+              <option>UAE</option>
               <option>GCC</option>
               <option>Canada/Europe</option>
             </select>
           </label>
         </div>
+        <label className="field">
+          <span>Industry (optional)</span>
+          <input className="input" name="industry" maxLength={100} placeholder="Financial services" />
+        </label>
+        <label className="field">
+          <span>Official employer domain (optional)</span>
+          <input className="input" name="employer_domain" maxLength={253} placeholder="example.com" pattern="([a-zA-Z0-9-]+[.])+[a-zA-Z]{2,}" />
+        </label>
+        <label><input name="external_research" type="checkbox" /> Research this role with Brave Search when available. Only the role title, region, industry and optional domain are sent. Check these fields first. Without a title or search access, the review uses the JD alone.</label>
         <label className="field">
           <span>Provider</span>
           <select className="select" value={provider} onChange={(event) => setProvider(event.target.value)}>

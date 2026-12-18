@@ -51,6 +51,14 @@ In **Analyze**, reuse one master resume for multiple postings. Completed reviews
 
 Apply Alembic migration `0008_applications` before starting the API and workers. The comparison includes new reviews created with `create_application: true` by the Next.js app. Earlier reviews remain in history. Automatic rewriting and document export are separate follow-up work.
 
+### Phase 4 - Research before tailoring
+
+In **Analyze**, enter the role title, select the target region and optionally add the industry and employer domain. New reviews build a role pack before generating suggestions. Open **Role research** on the analysis or tailoring page to inspect responsibilities, mandatory and preferred qualifications, JD keywords, suggested section order and ATS layout guidance. Expand **Sources and dates** to inspect references. Regional guidance covers India, the US, the UAE, GCC and Canada/Europe. The original JD determines requirements. Regional layout defaults are editorial suggestions, not legal rules. Research does not update the evidence bank or verify applicant claims.
+
+For optional search, set `BRAVE_SEARCH_API_KEY` on the API and worker, enter a role title and opt in. Only public search labels (title, region, industry and optional employer domain) are sent to Brave. Supply the official domain for employer-specific searches. Results use search excerpts, not full-page verification. Without search access, the JD and built-in layout rules still work.
+
+Public links, retrieval timestamps and topic labels are cached locally in `TRUTHFIT_RESEARCH_CACHE`. The next request refreshes entries older than seven days. Empty results expire after 15 minutes. Use persistent local storage per worker host. Existing applications keep their original research snapshot. Only controlled formatting choices enter generation, never search excerpts.
+
 
 ## Current Product Status
 

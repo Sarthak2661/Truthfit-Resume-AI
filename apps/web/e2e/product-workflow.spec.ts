@@ -24,13 +24,17 @@ test("resume upload, analysis, and tracker workflow", async ({ page }) => {
   await page.getByRole("button", { name: "Extract Requirements" }).click();
   await expect(page.getByText(/JD ready:/)).toBeVisible();
 
-  await page.getByLabel("Role title").fill("Data Engineer");
+  await page.getByRole("textbox", { name: "Role title", exact: true }).fill("Data Engineer");
   await page.getByLabel("Company").fill("Northstar Analytics");
   await page.getByLabel("Analysis consent").check();
   await page.getByRole("button", { name: "Run Analysis" }).click();
 
   await expect(page).toHaveURL(/\/analysis\/[a-f0-9]+/, { timeout: 20_000 });
   await expect(page.getByText("Overall match")).toBeVisible({ timeout: 20_000 });
+
+  await expect(page.getByText(/Role research.*JD only/)).toBeVisible();
+  await page.getByText(/Sources and dates/).click();
+  await expect(page.getByText(/Job description.*UTC/)).toBeVisible();
 
   await page.getByLabel("Job status").selectOption("Applied");
   await expect(page.getByText("Saved to tracker.")).toBeVisible();

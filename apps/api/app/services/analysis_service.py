@@ -29,6 +29,7 @@ from apps.api.app.schemas import (
     TrackerResponse,
     TrackerUpdateRequest,
 )
+from apps.api.app.services.role_pack import build_pack, style_only
 from source.ai.llm_client import generate_resume_analysis
 from source.ai.prompts import PROMPT_VERSION
 from source.ai.schemas import ANALYSIS_SCHEMA_VERSION
@@ -217,7 +218,9 @@ def process_analysis_run(run_id: str, payload_data: dict, request_id: str) -> No
             provider=payload.provider,
             model=payload.model or PROVIDER_MODELS[payload.provider][0],
         ):
+            pack = build_pack(payload)
             generation = generate_resume_analysis(
+                formatting_guidance=style_only(pack),
                 resume_text=redact_personal_details(payload.resume_text),
                 job_description=_regional_job_context(payload.job_description, payload.target_region),
                 include_cover_letter=payload.include_cover_letter,
@@ -236,6 +239,7 @@ def process_analysis_run(run_id: str, payload_data: dict, request_id: str) -> No
             usage = {}
 
         normalized = _finalize_analysis(analysis, payload.job_link)
+        normalized["role_pack"] = pack
         if payload.resume_formatting_checks:
             normalized["ats_formatting_checks"] = payload.resume_formatting_checks
         normalized.setdefault("job_details", {})["target_region"] = payload.target_region
@@ -424,6 +428,7 @@ def tailor_resume(
     request_id: str,
     current_user: CurrentUser,
 ) -> TailorResponse:
+    pack = None
     if payload.analysis:
         analysis = _finalize_analysis(payload.analysis)
     else:
@@ -431,6 +436,8 @@ def tailor_resume(
             raise ValueError("Provide either an analysis object or resume_text and job_description.")
 
         analysis_payload = AnalysisRunRequest(
+            target_region=payload.target_region, job_title=payload.job_title, industry=payload.industry,
+            employer_domain=payload.employer_domain, external_research=payload.external_research,
             resume_text=payload.resume_text,
             job_description=payload.job_description,
             include_cover_letter=payload.include_cover_letter,
@@ -439,7 +446,9 @@ def tailor_resume(
             model=payload.model,
             api_key=payload.api_key,
         )
+        pack = build_pack(analysis_payload)
         analysis = generate_resume_analysis(
+            formatting_guidance=style_only(pack),
             resume_text=redact_personal_details(analysis_payload.resume_text),
             job_description=_regional_job_context(
                 analysis_payload.job_description,
@@ -454,6 +463,7 @@ def tailor_resume(
         analysis = _finalize_analysis(analysis)
 
     return TailorResponse(
+        role_pack=pack,
         request_id=request_id,
         tailored_resume_content=analysis.get("tailored_resume_content", {}),
         before_after_bullets=analysis.get("before_after_bullets", []),
@@ -493,6 +503,7 @@ def _regional_job_context(job_description: str, target_region: str) -> str:
     notes = {
         "US": "Target region: US. Consider US role titles, authorization language, location constraints, and common ATS keyword phrasing.",
         "India": "Target region: India. Consider India role titles, notice period context, city/hybrid requirements, and local hiring terminology.",
+        "UAE": "Target region: UAE. Do not infer visa status or nationality.",
         "GCC": "Target region: GCC. Consider Gulf region relocation, visa sponsorship, regional domain expectations, and employer-location fit.",
         "Canada/Europe": "Target region: Canada/Europe. Treat this as a future/experimental targeting mode and call out uncertain regional assumptions.",
     }

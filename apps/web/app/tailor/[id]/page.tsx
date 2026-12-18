@@ -1,3 +1,4 @@
+import { RolePack } from "../../../components/RolePack";
 import { ErrorPanel } from "../../../components/ErrorPanel";
 import { ResumeBulletEditor } from "../../../components/ResumeBulletEditor";
 import { getAnalysis } from "../../../lib/api";
@@ -40,6 +41,7 @@ export default async function TailorPage({ params }: PageProps) {
       <section className="section">
         <div className="section-label">Resume tailoring</div>
         <h1>What to fix before applying</h1>
+        <RolePack pack={analysis.role_pack} />
         <p className="muted">Suggested rewrites, proof checks, and the next few changes worth making before applying.</p>
 
         <div className="section card">

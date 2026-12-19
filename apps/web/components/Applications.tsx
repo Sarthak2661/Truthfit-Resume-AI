@@ -1,12 +1,12 @@
 "use client";
 
+import { RewriteEditor } from "./RewriteEditor";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { authenticatedFetch } from "../lib/authenticated-fetch";
 
 type Row = { id:string; company:string; role:string; status:string; score:number|null; supported:string[];
   gaps:string[]; mandatory:string[]; preferred:string[]; state:string; version:number };
-type History = { base:string; versions:{text:string; state:string; saved:string}[] };
 
 export function Applications() {
   const [data,setData] = useState<{rows:Row[]; recurring:Record<string,number>}>();
@@ -37,50 +37,13 @@ export function Applications() {
         <td><Link href={"/analysis/"+r.id}>{r.company || "Company unspecified"} · {r.role || "View posting"}</Link></td>
         <td>{r.score===null?"Pending":r.score+"%"}</td><td>{r.supported.length}</td><td>{r.gaps.length}</td>
         <td>{r.status}</td><td><button className="button secondary" disabled={r.score===null}
-          onClick={()=>setActive(active===r.id?"":r.id)}>{r.state}{r.version?" v"+r.version:""} · Edit</button></td>
+          onClick={()=>setActive(active===r.id?"":r.id)}>{r.state}{r.version?" v"+r.version:""} · Rewrite / edit</button></td>
       </tr>)}</tbody></table></div>
       <div style={{display:"flex",gap:16,overflowX:"auto"}}>{data.rows.filter(r=>chosen.includes(r.id)).map(r=>
         <article className="card" key={r.id} style={{minWidth:260,flex:1}}><h3>{r.company} · {r.role}</h3>
           {(["mandatory","preferred","supported","gaps"] as const).map(k=><div key={k}><strong style={{textTransform:"capitalize"}}>{k}</strong>
             <p>{r[k].join(" · ") || "None detected"}</p></div>)}</article>)}</div>
-      {data.rows.filter(r=>r.id===active).map(r=><Editor key={r.id} row={r} saved={()=>{setActive("");void load();}}/>)}
+      {data.rows.filter(r=>r.id===active).map(r=><RewriteEditor key={r.id} id={r.id} label={r.company+" · "+r.role} refresh={load}/>)}
     </>}
   </section>;
-}
-
-function Editor({row,saved}:{row:Row;saved:()=>void}) {
-  const [history,setHistory]=useState<History>();
-  const [text,setText]=useState("");
-  const [busy,setBusy]=useState(false);
-  const [error,setError]=useState("");
-  const path="/applications/"+row.id;
-  useEffect(()=>{
-    authenticatedFetch(path,{cache:"no-store"}).then(async res=>{
-      if(!res.ok) throw Error();
-      const h:History=await res.json();
-      setHistory(h);setText(h.versions.at(-1)?.text??h.base);
-    }).catch(()=>setError("Could not load versions."));
-  },[path]);
-  async function save(ready:boolean){
-    setBusy(true);
-    try {
-      const res=await authenticatedFetch(path,{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({text,ready,version:history?.versions.length})});
-      if(!res.ok) throw Error(res.status===409?"Newer version saved. Reopen the editor.":"Could not save this version.");
-      saved();
-    } catch(e){setError((e as Error).message);} finally{setBusy(false);}
-  }
-  return <div className="form"><h3>Tailor for {row.company} · {row.role}</h3>
-    <p>Only this application changes. Start from the redacted original or a previous version. Omit personal details. Saved versions follow analysis retention.</p>
-    {error && <p role="alert">{error}</p>}
-    {history && <>
-      <select className="select" aria-label="Start from version" defaultValue={history.versions.length}
-        onChange={e=>setText(history.versions[Number(e.target.value)-1]?.text??history.base)}>
-        <option value={0}>Original snapshot</option>{history.versions.map((v,i)=>
-          <option key={i} value={i+1}>v{i+1} · {v.state} · {new Date(v.saved).toLocaleString()}</option>)}</select>
-      <textarea aria-label="Application resume" className="textarea" style={{minHeight:360}} maxLength={60000} value={text} onChange={e=>setText(e.target.value)}/>
-      <button className="button secondary" disabled={busy||!text.trim()} onClick={()=>save(false)}>Save draft</button>
-      <button className="button" disabled={busy||!text.trim()} onClick={()=>save(true)}>Save as ready</button>
-    </>}
-  </div>;
 }

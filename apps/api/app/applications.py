@@ -2,6 +2,7 @@ from collections import Counter
 from datetime import datetime, timezone
 import re
 
+from fastapi.responses import PlainTextResponse
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
@@ -12,6 +13,8 @@ from apps.api.app.db.database import session_scope
 from apps.api.app.db.models import AnalysisRun
 from apps.api.app.db.repositories import get_or_create_user
 from apps.api.app.services.parse_service import _extract_requirements
+from apps.api.app.services import rewrite
+from source.ai.providers import LLMConfig
 from source.services.resume_heatmap import redact_personal_details
 
 applications = APIRouter(prefix="/applications", tags=["applications"])
@@ -34,7 +37,8 @@ def supported(run):
 
 def owned(session, current):
     user = get_or_create_user(session, current.subject, current.email)
-    return select(AnalysisRun).where(AnalysisRun.user_id == user.id, AnalysisRun.posting_key.is_not(None))
+    return select(AnalysisRun).where(AnalysisRun.user_id == user.id, AnalysisRun.posting_key.is_not(None),
+                                     AnalysisRun.expires_at > datetime.now(timezone.utc))
 
 
 @applications.get("")
@@ -77,11 +81,16 @@ def versions(run_id: str, response: Response, current: CurrentUser = Depends(get
         run = session.scalar(owned(session, current).where(AnalysisRun.id == run_id))
         if not run:
             raise HTTPException(404, "Application unavailable.")
-        return {"base": run.resume.redacted_text, "versions": run.application_versions or []}
+        facts = rewrite.inventory(run.resume.redacted_text, run.result_json.get("rewrite_answers", []))
+        return {"base": run.resume.redacted_text, "versions": run.application_versions or [],
+                "sections": list(dict.fromkeys(v["section"] for v in facts.values())),
+                "provider": run.provider, "gaps": [g.normalized_skill for g in run.skill_gaps]}
 
 
 @applications.post("/{run_id}")
 def save(run_id: str, draft: Draft, current: CurrentUser = Depends(get_current_user)):
+    if draft.ready:
+        raise HTTPException(422, "Generate and verify a rewrite before approval.")
     with session_scope() as session:
         query = owned(session, current).where(AnalysisRun.id == run_id, AnalysisRun.status == "completed")
         locked = session.scalar(update(AnalysisRun).where(query.whereclause)
@@ -95,6 +104,100 @@ def save(run_id: str, draft: Draft, current: CurrentUser = Depends(get_current_u
         if not draft.text.strip():
             raise HTTPException(422, "Empty draft.")
         run.application_versions = [*history, dict(text=redact_personal_details(draft.text),
-                                    state="Ready" if draft.ready else "Draft",
+                                    state="Draft",
                                     saved=datetime.now(timezone.utc).isoformat())]
         return {"version": len(history) + 1}
+
+
+class RewriteRequest(rewrite.Strict):
+    version: int = Field(ge=0)
+    mode: rewrite.Mode
+    sections: list[str] = Field(default_factory=list, max_length=16)
+    answers: list[str] = Field(default_factory=list, max_length=12)
+    handled_prompts: list[str] = Field(default_factory=list, max_length=300)
+    consent: bool
+
+
+def live_application(session, current, run_id, lock=False):
+    query = owned(session, current).where(AnalysisRun.id == run_id, AnalysisRun.status == "completed")
+    if lock:
+        session.execute(update(AnalysisRun).where(query.whereclause).values(status="completed"))
+    run = session.scalar(query)
+    if not run:
+        raise HTTPException(404, "Completed application unavailable.")
+    return run
+
+
+@applications.post("/{run_id}/rewrite")
+def rewrite_resume(run_id: str, body: RewriteRequest, current: CurrentUser = Depends(get_current_user)):
+    if not body.consent:
+        raise HTTPException(400, "Confirm processing by the application provider.")
+    if any(len(key) > 256 for key in body.handled_prompts):
+        raise HTTPException(422, "Invalid follow-up reference.")
+    if sum(map(len, body.answers)) > 5000:
+        raise HTTPException(422, "Use at most 5,000 characters for follow-up answers.")
+    with session_scope() as session:
+        run = live_application(session, current, run_id)
+        if len(run.application_versions or []) != body.version:
+            raise HTTPException(409, "Reopen this application to load its latest version.")
+        base, jd = run.resume.redacted_text, run.job.description
+        pack = run.result_json.get("role_pack")
+        if not pack:
+            raise HTTPException(409, "Run a new analysis with role research before rewriting.")
+        config = LLMConfig(provider=run.provider, model=run.model)
+        answers = run.result_json.get("rewrite_answers", [])
+        facts = rewrite.inventory(base, [*answers, *(redact_personal_details(x) for x in body.answers)])
+    if not facts or len(facts) > 200 or sum(len(f["text"]) for f in facts.values()) > 40000:
+        raise HTTPException(422, "Use a resume with 1 to 200 evidence lines and at most 40,000 characters.")
+    if body.mode == "Custom" and (not body.sections or
+            set(body.sections) - {f["section"] for f in facts.values()}):
+        raise HTTPException(422, "Select at least one available section.")
+    try:
+        result = rewrite.generate(config, body.mode, body.sections, facts, pack, jd, base)
+    except Exception:
+        raise HTTPException(502, "Generation or verification did not finish. No version was approved. Retry later.") from None
+    with session_scope() as session:
+        run = live_application(session, current, run_id, lock=True)
+        history = run.application_versions or []
+        if len(history) != body.version:
+            raise HTTPException(409, "A newer version exists. Reopen this application.")
+        result["saved"] = datetime.now(timezone.utc).isoformat()
+        result["handled_prompts"] = list(dict.fromkeys(body.handled_prompts))
+        result["follow_ups"] = [redact_personal_details(x) for x in body.answers]
+        run.application_versions = [*history, result]
+        return result
+
+
+def verified(run, version):
+    history = run.application_versions or []
+    if version < 1 or version > len(history):
+        raise HTTPException(404, "Version unavailable.")
+    entry = history[version - 1]
+    if (not entry.get("claims") or entry["state"] not in {"Awaiting approval", "Approved"}
+            or len(entry["claims"]) != len(entry["facts"])
+            or {c["target"] for c in entry["claims"]} != set(entry["facts"])
+            or entry["report"]["unsupported"] or entry["report"]["numerical"]
+            or any(c["issues"] for c in entry["claims"])):
+        raise HTTPException(409, "Resolve flagged claims and verify a new version first.")
+    return entry
+
+
+@applications.post("/{run_id}/versions/{version}/approve")
+def approve(run_id: str, version: int, current: CurrentUser = Depends(get_current_user)):
+    with session_scope() as session:
+        run = live_application(session, current, run_id, lock=True)
+        entry = verified(run, version)
+        history = list(run.application_versions)
+        history[version-1] = {**entry, "state": "Approved", "approved_at": datetime.now(timezone.utc).isoformat()}
+        run.application_versions = history
+        return {"state": "Approved"}
+
+
+@applications.get("/{run_id}/versions/{version}/export")
+def export(run_id: str, version: int, current: CurrentUser = Depends(get_current_user)):
+    with session_scope() as session:
+        entry = verified(live_application(session, current, run_id), version)
+        if entry["state"] != "Approved":
+            raise HTTPException(409, "Approve the verified version before export.")
+        return PlainTextResponse(entry["text"], headers={"Cache-Control": "private, no-store",
+                                 "Content-Disposition": f'attachment; filename="resume-v{version}.txt"'})

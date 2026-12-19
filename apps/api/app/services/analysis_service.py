@@ -236,6 +236,7 @@ def process_analysis_run(run_id: str, payload_data: dict, request_id: str) -> No
 
         normalized = _finalize_analysis(analysis, payload.job_link)
         normalized["role_pack"] = pack
+        normalized["rewrite_answers"] = payload.confirmed_answers if payload.create_application else []
         if payload.resume_formatting_checks:
             normalized["ats_formatting_checks"] = payload.resume_formatting_checks
         normalized.setdefault("job_details", {})["target_region"] = payload.target_region

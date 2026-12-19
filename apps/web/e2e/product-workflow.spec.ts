@@ -117,3 +117,66 @@ test("reuse confirmed details across jobs and enforce the shared limit", async (
   await expect(page.getByText(/5,000 \/ 5,000 characters/)).toBeVisible();
   await expect(page.getByText(/Shorten your notes/)).toHaveCount(0);
 });
+
+test("only an approved rewrite can be downloaded", async ({page,request}) => {
+  const res = await request.post(apiUrl + "/analysis/run", {
+    headers:{ Authorization:"Bearer truthfit-e2e-token" },
+    data:{create_application:true, resume_text:"Projects\nCreated Python reports.",
+      job_description:"Required: Python reporting and SQL automation.", analysis_consent:true,
+      company:"Rewrite Example", job_title:"Analyst"}
+  });
+  expect(res.status()).toBe(202);
+  await page.goto("/dashboard");
+  const row=page.getByRole("row").filter({hasText:"Rewrite Example"});
+  await row.getByRole("button",{name:/Rewrite/}).click();
+  await page.getByLabel(/Send redacted evidence/).check();
+  await page.getByRole("button",{name:"Rewrite and verify"}).click();
+  await expect(page.getByText("Resume Integrity Report")).toBeVisible();
+  await expect(page.getByRole("textbox",{name:"Original snapshot"})).toHaveValue(/Created Python reports/);
+  await expect(page.getByText(/^1\s*Source-backed$/)).toBeVisible();
+  await expect(page.getByLabel("Application resume")).toHaveValue(/Developed Python reports/);
+  await expect(page.getByText("Download approved TXT")).toHaveCount(0);
+  await page.getByText("Approve this exact version").click();
+  const pending = page.waitForEvent("download");
+  await page.getByText("Download approved TXT").click();
+  expect((await pending).suggestedFilename()).toBe("resume-v1.txt");
+  await page.getByLabel("Application resume").fill("Invented claim");
+  await expect(page.getByText("Download approved TXT")).toHaveCount(0);
+});
+
+test("blocked rewrite fits phones and remembers skipped prompts", async ({page,request}) => {
+  const response=await request.post(apiUrl+"/analysis/run",{
+    headers:{Authorization:"Bearer truthfit-e2e-token"},
+    data:{create_application:true,resume_text:"Projects\nCreated SQL dashboards.",
+      job_description:"Required: SQL reports and Python.",company:"Mobile Analytics",job_title:"Developer",analysis_consent:true}
+  });
+  expect(response.status()).toBe(202);
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/dashboard");
+  const open=page.getByRole("row").filter({hasText:"Mobile Analytics"}).getByRole("button",{name:/Rewrite/});
+  await open.click();
+  const run=async()=>{
+    await page.getByLabel(/Send redacted evidence/).check();
+    await page.getByText("Rewrite and verify",{exact:true}).click();
+  };
+  await run();
+  const report=page.getByRole("region",{name:"Resume Integrity Report"});
+  await expect(report.getByText("Blocked",{exact:true})).toBeVisible();
+  await expect(report.locator("summary")).toContainText("Unverified technology");
+  await expect(page.getByText("Approve this exact version")).toHaveCount(0);
+  for (const width of [320,390,768,1280]){
+    await page.setViewportSize({width,height:844});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  const prompt=page.locator("summary").filter({hasText:/Evidence follow-up.*E001/});
+  await expect(prompt).toBeVisible();
+  await page.getByRole("button",{name:"Skip",exact:true}).click();
+  await run();
+  await expect(page.getByRole("combobox",{name:"Resume version",exact:true})).toHaveValue("2");
+  await page.reload();
+  await open.click();
+  await expect(page.getByText("Revisit follow-ups")).toBeVisible();
+  await expect(prompt).toHaveCount(0);
+  await page.getByText("Revisit follow-ups").click();
+  await expect(prompt).toBeVisible();
+});

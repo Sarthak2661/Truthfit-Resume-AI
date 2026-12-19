@@ -179,14 +179,14 @@ Add the retention settings from `.env.example`, then run:
 
 ```powershell
 cd "C:\path\to\Truthfit-Resume-AI"
-.\.codex-run-venv\Scripts\python.exe -m alembic upgrade head
-.\.codex-run-venv\Scripts\python.exe -m uvicorn apps.api.app.main:app --reload --port 8000
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m uvicorn apps.api.app.main:app --reload --port 8000
 ```
 
 Only generate `TRUTHFIT_RETENTION_ENCRYPTION_KEY` if encrypted-original retention will be offered:
 
 ```powershell
-.\.codex-run-venv\Scripts\python.exe -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+.\.venv\Scripts\python.exe -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
 ```
 
 Store that value in the API environment, never in Git. Restart FastAPI and Next.js after changing environment variables.

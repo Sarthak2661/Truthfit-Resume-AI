@@ -73,6 +73,7 @@ class AnalysisRunRequest(BaseModel):
     industry: str = Field(default="", max_length=100)
     employer_domain: str = Field(default="", max_length=253)
     external_research: bool = False
+    confirmed_answers: list[str] = Field(default_factory=list, max_length=30)
     interview_ids: list[str] = Field(default_factory=list, max_length=30)
     create_application: bool = False
     retain_original_resume: bool = False

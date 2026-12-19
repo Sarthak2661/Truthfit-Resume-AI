@@ -39,7 +39,7 @@ Under **Analyze > Additional profile details**, add a personal contribution, imp
 - Replacing the master refreshes resume-derived facts and preserves separate contributions. Deleting the master or letting it expire removes access to both.
 - The existing encrypted master record holds these facts. No additional database migration is required after Phase 1. Back up saved profiles before upgrading because the older reader cannot open the new encrypted payload format.
 
-Full resume generation remains planned.
+Application-specific rewriting and approval are described in Phase 6.
 
 ### Phase 3 - Multiple job descriptions
 
@@ -47,7 +47,7 @@ In **Analyze**, reuse one master resume for multiple postings. Completed reviews
 
 - Each account has one application per normalized posting URL. Without a link, matching uses company, title and description. Repeat submissions reopen the existing review without using another analysis credit. Failed analyses can be retried.
 - Completed applications rank by supported skills divided by supported plus missing skills, with estimated match as the tie-breaker. A supported skill needs an evidence annotation and a text match in both documents. Scores are internal estimates, not employer ATS scores or hiring probabilities.
-- Choose **Edit** to start from the redacted snapshot or an earlier version. Saving a draft or marking it ready creates a version for that application only. Tracker status remains independent. Versions expire with their analysis.
+- Choose **Rewrite / edit** to review the snapshot, generate a rewrite or save a manual draft. Each version belongs to that application. Tracker status remains independent. Versions expire with their analysis.
 
 Apply Alembic migration `0008_applications` before starting the API and workers. The comparison includes new reviews created with `create_application: true` by the Next.js app. Earlier reviews remain in history. Automatic rewriting and document export are separate follow-up work.
 
@@ -69,6 +69,30 @@ In the Next.js app, open **Analyze**, parse a resume and extract the job require
 4. With a saved master, **Additional profile details** refreshes after confirmation. Each new interview entry keeps its original requirement, prompt and user-specific posting key in the encrypted profile. The key uses the normalized posting URL or the company, role and JD at confirmation time. These details can exist before a review is submitted. Reuse leaves the original source intact.
 
 Drafts stay in page memory. Session-only confirmations apply to the current review. Included answers are redacted before provider processing and may appear in retained results. Removing a profile detail does not delete existing analysis history. The interview uses rules without a model call. Role research guides formatting and never supplies candidate evidence.
+
+### Phase 6 - Evidence-based rewriting
+
+In the Next.js **Dashboard > Compare applications**, choose **Rewrite / edit** on a completed application with a role pack. Rewrites start from the redacted application snapshot, confirmed answers included at analysis time and any confirmed follow-ups for this rewrite. Older reviews may lack interview snapshots. A manual draft never becomes evidence.
+
+| Level | Effect |
+| --- | --- |
+| Conservative | Polish individual lines while preserving order. |
+| Targeted | Prioritize job-relevant bullets within each role or project. |
+| ATS-focused | Highlight supported terminology from the posting. |
+| Complete rewrite | Apply the role pack's section order and rewrite eligible content. |
+| Custom | Select sections to edit and preserve the other original lines. |
+
+**Rewrite and verify** requires consent to use the application provider. The first request generates structured edits with evidence IDs. Server checks compare each proposed line with its own cited sources, including numbers, tools, employment wording, dates and qualifications. A separate call to the same provider checks meaning against the citations without the job description or research. Missing or malformed verifier output prevents approval. The role pack and job description guide presentation and relevance only.
+
+The editor places the original snapshot beside the proposed version and stacks them on small screens. The status badge and count cards show which claims need review. Each flagged line shows one reason at a time. After a rewrite is saved, answered and skipped prompts stay dismissed for that application. Use **Revisit follow-ups** to bring them back.
+
+The **Resume Integrity Report** counts claim lines, which can contain multiple assertions. Expand a line to compare its citations with the proposed text. Follow up on gaps, confirm only what you can support, or skip. Regenerate to check new answers. A clean report still needs human review. Strict checks can reject legitimate paraphrases and cannot guarantee accuracy.
+
+Only a specifically approved, verified version can be downloaded as TXT. Manual drafts and blocked versions have no approval or export path. Version snapshots, cited evidence and follow-up answers follow application retention. The original master remains unchanged. The current limit is 200 evidence items and 40,000 evidence characters.
+
+#### Checking rewrite quality
+
+Run `python -m scripts.check_live_rewrite` from the repository root to exercise the configured providers using synthetic Python and SQL experience. Each configured provider can incur generation and verification charges. The check looks for unsupported AWS or 40% claims and loss of the local-testing caveat. It prints the proposed wording for human review. Exit code 2 means no provider was configured. The automated browser suite uses a simulated provider and cannot measure live writing quality.
 
 ## Current Product Status
 

@@ -108,13 +108,15 @@ def run_analysis_endpoint(
             status_code=400,
             detail="Analysis uses server-managed provider credentials.",
         )
-    if payload.interview_ids and not payload.analysis_consent:
+    if (payload.interview_ids or payload.confirmed_answers) and not payload.analysis_consent:
         raise HTTPException(400, "Confirm provider processing before sharing answers.")
     notes = selected_notes(current_user, payload.resume_text, payload.interview_ids)
+    notes = list(dict.fromkeys([*notes, *payload.confirmed_answers]))
     projects = "\n".join([*notes, payload.user_projects]).strip()
     if len(projects) > 5000:
         raise HTTPException(422, "Shorten project notes or exclude answers to fit 5,000 characters.")
-    payload = payload.model_copy(update={"user_projects": redact_personal_details(projects), "interview_ids": []})
+    payload = payload.model_copy(update={"user_projects": redact_personal_details(projects), "interview_ids": [],
+                                         "confirmed_answers": [redact_personal_details(n) for n in notes]})
     accepted = create_pending_analysis(
         payload=payload,
         request_id=request.state.request_id,

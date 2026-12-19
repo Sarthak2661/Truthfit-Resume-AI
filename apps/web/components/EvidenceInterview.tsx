@@ -81,7 +81,7 @@ export function EvidenceInterview({resume, jd, saved, changed, origin, refresh, 
     <p className="muted">Optional questions based on your resume and this job. Skip anything that does not apply.
       {saved ? " Confirmed answers are saved with your encrypted profile." : " Confirmed answers apply to this review only. Save your master first to keep them across jobs."}</p>
     <input type="hidden" name="interview_ids" value={JSON.stringify(answers.filter(a=>a.id).map(a=>a.id))}/>
-    <input type="hidden" name="interview_text" value={answers.filter(a=>!a.id).map(a=>a.text).join("\n")}/>
+    <input type="hidden" name="interview_text" value={JSON.stringify(answers.filter(a=>!a.id).map(a=>a.text))}/>
     {error && <p role="alert">{error}</p>}
     {questions.length>0 && <progress aria-label="Interview progress" style={{width:"100%",accentColor:"var(--accent)"}} value={index} max={questions.length}/>}
     {question ? <fieldset className="form" disabled={busy}>

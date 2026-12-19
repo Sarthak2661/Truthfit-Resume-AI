@@ -936,9 +936,9 @@ def test_independent_applications(monkeypatch, tmp_path):
     draft = {"version": 0, "text": "Skills: SQL"}
     assert api.post(path, json=draft).is_success
     assert api.post(path, json=draft).status_code == 409
-    assert api.post(path, json={**draft, "version": 1, "ready": True}).is_success
+    assert api.post(path, json={**draft, "version": 1, "ready": True}).status_code == 422
     assert api.get("/applications/" + b).json()["versions"] == []
-    assert api.get(path).json()["versions"][1]["state"] == "Ready"
+    assert api.get(path).json()["versions"][-1]["state"] == "Draft"
     api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
     assert api.get("/applications").json()["rows"] == []
     assert api.get(path).status_code == 404
@@ -1003,3 +1003,69 @@ def test_interview_consent_and_profile_isolation(tmp_path, monkeypatch):
     assert "Airflow" not in captured["formatting_guidance"]
     api.delete("/profile/notes/" + saved["id"])
     assert api.post("/analysis/run", json=data).status_code == 409
+
+
+def test_rewrite_integrity_and_export(tmp_path, monkeypatch):
+    import json
+    from apps.api.app.services import analysis_service, rewrite
+
+    api = client(tmp_path)
+    monkeypatch.setattr(analysis_service, "generate_resume_analysis", lambda **kwargs: sample_analysis())
+    data = dict(create_application=True, resume_text="Skills\nPython and SQL\nProjects\nCreated Python reports.",
+                job_description="Required: Python reporting and AWS.", company="Example", job_title="Engineer",
+                analysis_consent=True, confirmed_answers=["I tested locally. Production verification is pending."])
+    path = "/applications/" + api.post("/analysis/run", json=data).json()["run_id"]
+    args = {"mode": "Targeted", "version": 0, "consent": True}
+    assert api.post(path+"/rewrite", json={**args, "consent": False}).status_code == 400
+    assert api.post(path+"/rewrite", json={**args, "mode": "Custom"}).status_code == 422
+    proposed = "Developed enterprise-scale ETL pipelines processing millions of records daily, reducing costs by 40%."
+    entailed = True
+
+    def model(prompt, config):
+        payload = json.loads(prompt.split("\nDATA\n")[1])
+        if isinstance(payload, list):
+            assert "AWS" not in str(payload)
+            return json.dumps({"verdicts": [{"target": c["target"], "entailed": entailed} for c in payload]})
+        return json.dumps({"changes": [{"target": "E002", "text": proposed, "citations": ["E002"]}]})
+
+    monkeypatch.setattr(rewrite, "call_llm_with_retry", model)
+    blocked = api.post(path+"/rewrite", json=args).json()
+    assert blocked["state"] == "Blocked" and blocked["report"]["numerical"] == 1
+    assert api.post(path+"/versions/1/approve").status_code == 409
+    assert api.get(path+"/versions/1/export").status_code == 409
+    assert api.post(path+"/rewrite", json=args).status_code == 409
+    proposed = "Developed Python reports."
+    entailed = False
+    assert api.post(path+"/rewrite", json={**args, "version": 1}).json()["state"] == "Blocked"
+    entailed = True
+    for version, mode in enumerate(["Conservative", "Targeted", "ATS-focused", "Complete rewrite", "Custom"], 2):
+        result = api.post(path+"/rewrite", json={**args, "version": version, "mode": mode,
+                                                "sections": ["Relevant Projects"]}).json()
+        assert result["state"] == "Awaiting approval", result
+        assert result["report"] == dict(total=3, source_backed=2, confirmed=1, unsupported=0, numerical=0)
+        assert "Production verification is pending." in result["text"]
+    assert result["text"].startswith("Skills\nPython and SQL\nProjects\nDeveloped Python reports.")
+    assert api.get(path+"/versions/7/export").status_code == 409
+    assert api.post(path+"/versions/7/approve").is_success
+    assert api.get(path+"/versions/7/export").text == result["text"]
+    monkeypatch.setattr(rewrite, "call_llm_with_retry",
+                        lambda prompt, config: '{"verdicts":[]}' if "Independently verify" in prompt else '{"changes":[]}')
+    assert api.post(path+"/rewrite", json={**args, "version": 7}).status_code == 502
+    monkeypatch.setattr(rewrite, "call_llm_with_retry", lambda *args: "{}")
+    assert api.post(path+"/rewrite", json={**args, "version": 7}).status_code == 502
+    assert len(api.get(path).json()["versions"]) == 7
+    api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
+    assert api.get(path+"/versions/7/export").status_code == 404
+    assert api.post(path+"/versions/7/approve").status_code == 404
+    assert api.post(path+"/rewrite", json=args).status_code == 404
+
+
+def test_rewrite_deterministic_checks():
+    from apps.api.app.services.rewrite import deterministic
+    evidence = ["Data Engineer at Acme in 2022. Built Python workflows."]
+    for claim in ["Built workflows in AWS", "Senior Data Engineer", "Data Engineer at Other",
+                  "Built workflows in 2023", "Built 40% more workflows", "Built millions of workflows"]:
+        assert len(deterministic(claim, evidence)) == 1
+    assert not deterministic("Developed Python workflows.", evidence)
+    assert deterministic("Deployed in production", ["Deployed locally. Production verification pending."])
+    assert deterministic("Tested in production", ["Not tested in production"])

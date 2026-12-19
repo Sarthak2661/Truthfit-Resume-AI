@@ -1,3 +1,4 @@
+import json
 import base64
 import os
 from pathlib import Path
@@ -22,7 +23,7 @@ from apps.api.app.db.database import (  # noqa: E402
     session_scope,
 )
 from apps.api.app.main import create_app  # noqa: E402
-from apps.api.app.services import analysis_service  # noqa: E402
+from apps.api.app.services import analysis_service, rewrite  # noqa: E402
 from source.services.sample_analysis import sample_analysis_result  # noqa: E402
 
 
@@ -45,6 +46,14 @@ def _e2e_user(authorization: str | None = Header(default=None)) -> CurrentUser:
     return CurrentUser(subject="e2e-user", email="e2e@truthfit.local")
 
 
+def _fixture_rewrite(prompt, config):
+    payload = json.loads(prompt.split("\nDATA\n", 1)[1])
+    if isinstance(payload, list):
+        return json.dumps({"verdicts": [{"target": c["target"], "entailed": True} for c in payload]})
+    return json.dumps({"changes": [{"target": "E001", "text": "Developed Python reports.", "citations": ["E001"]}]})
+
+
+rewrite.call_llm_with_retry = _fixture_rewrite
 analysis_service.generate_resume_analysis = _fixture_analysis
 app = create_app()
 app.dependency_overrides[get_current_user] = _e2e_user

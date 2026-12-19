@@ -6,7 +6,7 @@ from time import perf_counter
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
 from apps.api.app.db.models import AnalysisRun
-from source.services.job_tracker import _posting_url
+from apps.api.app.services.posting import application_key
 
 from apps.api.app.db.database import session_scope
 from apps.api.app.db import repositories
@@ -75,12 +75,8 @@ def create_pending_analysis(
 
             now = datetime.now(timezone.utc)
             if payload.create_application:
-                identity = _posting_url(payload.job_link) or json.dumps([
-                    " ".join(value.casefold().split()) for value in
-                    (payload.company, payload.job_title, payload.job_description)
-                ])
                 owner_id = user.id
-                posting_key = hashlib.sha256(f"{owner_id}:{identity}".encode()).hexdigest()
+                posting_key = application_key(owner_id, payload)
                 existing = session.scalar(select(AnalysisRun).where(
                     AnalysisRun.user_id == owner_id, AnalysisRun.posting_key == posting_key))
                 if existing:

@@ -62,3 +62,58 @@ test("privacy, terms, and password recovery are available before sign-in", async
   await page.getByRole("button", { name: "Forgot password?" }).click();
   await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
 });
+
+test("interview keeps only confirmed answers for this review", async ({page}) => {
+  await page.goto("/jobs");
+  await page.getByLabel("Resume file").setInputFiles(sampleResume);
+  await page.getByRole("button", {name:"Parse Resume"}).click();
+  await expect(page.getByText(/Resume ready:/)).toBeVisible();
+  await page.getByLabel("Paste JD").fill("Required: automated scheduling with Airflow. Preferred: AWS infrastructure.");
+  await page.getByRole("button",{name:"Extract Requirements"}).click();
+  const chat=page.getByRole("region",{name:"Evidence interview"});
+  await chat.getByLabel("Your answer").fill("I configured scheduled workflows.");
+  await chat.getByText("Continue",{exact:true}).click();
+  await chat.getByLabel("Follow-up answer").fill("Production verification is pending.");
+  await chat.getByText("Review answer").click();
+  await chat.getByText("Edit",{exact:true}).click();
+  await chat.getByLabel("Your answer").fill("I configured GitHub Actions.");
+  await chat.getByText("Continue",{exact:true}).click();
+  await chat.getByText("Review answer").click();
+  await chat.getByText("Confirm evidence").click();
+  await chat.getByLabel("Your answer").fill("Never include this draft.");
+  await chat.getByText("Skip remaining").click();
+  await expect(chat.getByText("I configured GitHub Actions. Production verification is pending.")).toBeVisible();
+  await expect(chat.getByText(/Never include/)).toHaveCount(0);
+  await chat.getByText("Exclude from review").click();
+  await expect(chat.getByText(/Production verification/)).toHaveCount(0);
+});
+
+test("reuse confirmed details across jobs and enforce the shared limit", async ({ page }) => {
+  await page.goto("/jobs");
+  await page.getByLabel("Resume file").setInputFiles(sampleResume);
+  await page.getByRole("button", { name: "Parse Resume" }).click();
+  await page.getByText("Save encrypted to my account").click();
+  await page.getByText("Additional profile details").click();
+  const chat = page.getByRole("region", { name: "Evidence interview" });
+  const parse = async (jd: string) => {
+    await page.getByLabel("Paste JD").fill(jd);
+    await page.getByText("Extract Requirements", {exact:true}).click();
+  };
+  await parse("Required: configure scheduled maintenance workflows for daily imports.");
+  const answer = "I scheduled maintenance workflows using GitHub Actions.";
+  await chat.getByLabel("Your answer").fill(answer);
+  await chat.getByText("Continue", {exact:true}).click();
+  await chat.getByText("Skip follow-up").click();
+  await chat.getByText("Confirm evidence").click();
+  await expect(page.locator("details").getByText(answer, {exact:true})).toBeVisible();
+  await parse("Required: schedule batch workflows and validate pipeline outputs.");
+  await chat.getByText("Reuse this answer").click();
+  await chat.getByText("Skip remaining").click();
+  await expect(chat.getByText(/Confirmed answers: 1/)).toBeVisible();
+  await expect(chat.getByText("Unresolved requirements")).toBeVisible();
+  await page.getByPlaceholder(/Paste project notes/).fill("x".repeat(5000));
+  await expect(page.getByText(/Shorten your notes/)).toBeVisible();
+  await chat.getByText("Exclude from review").click();
+  await expect(page.getByText(/5,000 \/ 5,000 characters/)).toBeVisible();
+  await expect(page.getByText(/Shorten your notes/)).toHaveCount(0);
+});

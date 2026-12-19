@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMaster, type ResumeParseResult } from "../../components/MasterSession";
 import { ProfileDetails } from "../../components/ProfileDetails";
+import { EvidenceInterview } from "../../components/EvidenceInterview";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { authenticatedFetch } from "../../lib/authenticated-fetch";
@@ -19,6 +20,11 @@ type JobParseResult = {
 };
 
 export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) {
+  const [revision,setRevision] = useState(0);
+  const [interviewLength,setInterviewLength] = useState(0);
+  const [confirming,setConfirming] = useState(false);
+  const [notesLength,setNotesLength] = useState(0);
+  const total = notesLength + interviewLength + Number(notesLength>0 && interviewLength>0);
   const resumeFormRef = useRef<HTMLFormElement>(null);
   const jobFormRef = useRef<HTMLFormElement>(null);
   const analysisFormRef = useRef<HTMLFormElement>(null);
@@ -211,7 +217,8 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
         job_title: form.get("job_title"),
         company: form.get("company"),
         include_cover_letter: form.get("include_cover_letter") === "on",
-        user_projects: form.get("user_projects"),
+        user_projects: [form.get("interview_text"), String(form.get("user_projects") ?? "").trim()].filter(Boolean).join("\n"),
+        interview_ids: JSON.parse(String(form.get("interview_ids") || "[]")),
         provider,
         model,
         retain_original_resume: false,
@@ -264,7 +271,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
         <h3>My resume</h3>
         <p className="muted">Reuse this resume across jobs. Session copies clear on reload or sign-out. Analysis history keeps redacted text separately.</p>
         {resume && <>
-          {expires && <ProfileDetails key={expires} />}
+          {expires && <ProfileDetails revision={revision} key={expires} />}
           <strong>{resume.filename} · Active</strong>
           <small>{expires ? "Encrypted copy expires " + new Date(expires).toLocaleDateString() : "Session only"}</small>
           <details><summary>Preview extracted text</summary>
@@ -277,7 +284,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
           <button type="button" className="button" onClick={() => {
             setJob(null); setJobTextInput(""); setJobLinkInput(""); setCompanyInput(""); setJobTitleInput("");
             setAnalysisConsent(false); setError(""); analysisRequestRef.current = null;
-            jobFormRef.current?.reset(); analysisFormRef.current?.reset();
+            jobFormRef.current?.reset(); analysisFormRef.current?.reset(); setNotesLength(0);
             jobFormRef.current?.scrollIntoView();
           }}>Analyze another job description</button>
         </>}
@@ -422,6 +429,10 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
             </select>
           </label>
         </div>
+        {job && resume && <EvidenceInterview key={resume.request_id + ":" + expires}
+          origin={{job_link:job.job_link,company:companyInput,job_title:jobTitleInput}}
+          refresh={()=>setRevision(n=>n+1)} onLength={setInterviewLength} onBusy={setConfirming}
+          resume={resume.text} jd={job.text} saved={!!expires} changed={() => setAnalysisConsent(false)} />}
         <label className="field">
           <span>Industry (optional)</span>
           <input className="input" name="industry" maxLength={100} placeholder="Financial services" />
@@ -455,7 +466,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
             type="checkbox"
           />
           <span>
-            <strong>I understand that redacted resume and job-description content will be sent to the selected analysis provider.</strong>
+            <strong>I understand that redacted resume, included answers, project notes and job-description content will be sent to the selected analysis provider.</strong>
             <small className="muted">
               The redacted resume and job description will be sent to the selected provider. Review the <Link href="/privacy">Privacy Notice</Link>.
             </small>
@@ -466,14 +477,16 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
         </Link>
         <label className="field">
           <span>Project evidence</span>
-          <textarea className="textarea" name="user_projects" placeholder="Paste project notes or public GitHub links..." />
+          <small aria-live="polite">{total.toLocaleString("en-US")} / 5,000 characters including interview answers</small>
+          {total>5000 && <span role="alert">Shorten your notes or exclude an answer before running analysis.</span>}
+          <textarea className="textarea" name="user_projects" onChange={e=>{setNotesLength(Array.from(e.target.value.trim()).length);setAnalysisConsent(false);}} placeholder="Paste project notes or public GitHub links..." />
         </label>
         <label>
           <input name="include_cover_letter" type="checkbox" /> Include cover letter
         </label>
         <input name="job_description" type="hidden" value={job?.text ?? ""} />
         <input name="job_link" type="hidden" value={job?.job_link ?? ""} />
-        <button className="button" type="button" onClick={runAnalysis} disabled={loading || saving || parsingResume || !resumeText || !job || !analysisConsent}>
+        <button className="button" type="button" onClick={runAnalysis} disabled={confirming || total>5000 || loading || saving || parsingResume || !resumeText || !job || !analysisConsent}>
           {loading ? "Running analysis..." : "Run Analysis"}
         </button>
         {error ? <div className="alert">{error}</div> : null}

@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { authenticatedFetch } from "../lib/authenticated-fetch";
 
-type Contribution = { id: string; text: string; category: string; association: string; confirmed: boolean };
+type Contribution = { id: string; text: string; category: string; association: string; origins?: {company:string;role:string;requirement:string;prompt:string}[]; confirmed: boolean };
 const categories = ["professional experience", "technical skills", "projects", "certifications", "education",
   "achievements", "performance metrics", "leadership and collaboration", "business outcomes", "tools and technologies"];
 
-export function ProfileDetails() {
+export function ProfileDetails({revision=0}:{revision?:number}) {
   const [items, setItems] = useState<Contribution[]>([]);
   const [editing, setEditing] = useState("");
   const [text, setText] = useState("");
@@ -16,6 +16,10 @@ export function ProfileDetails() {
   const [repo, setRepo] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+
+  useEffect(()=>{
+    if (revision) void refresh();
+  },[revision]);
 
   async function refresh(path = "", options?: RequestInit) {
     setBusy(true);
@@ -56,6 +60,10 @@ export function ProfileDetails() {
       }} /></label>
       {items.map(item => <div key={item.id}>
         <strong>{item.association || item.category}</strong><p>{item.text}</p>
+        {item.origins?.map((origin,i)=><details key={i}>
+          <summary>{[origin.company,origin.role].filter(Boolean).join(" · ") || "Original job requirement"}</summary>
+          <p>{origin.requirement}</p><small>{origin.prompt}</small>
+        </details>)}
         {item.confirmed ? <span>Confirmed </span> : <button type="button" onClick={() => refresh("notes/" + item.id + "/approve", {method:"POST"})}>Confirm</button>}
         <button type="button" onClick={() => { setEditing(item.id); setText(item.text); setAssociation(item.association); setCategory(item.category); }}>Edit</button>
         <button type="button" onClick={() => { if (window.confirm("Remove this detail?")) void refresh("notes/" + item.id, {method:"DELETE"}); }}>Remove</button>

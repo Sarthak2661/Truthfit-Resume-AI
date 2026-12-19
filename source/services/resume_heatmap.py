@@ -172,7 +172,7 @@ def _looks_like_name(line: str) -> bool:
 
 
 def _looks_like_contact_header(line: str) -> bool:
-    lower = line.lower()
+    lower = re.sub(r"\bgithub\s+actions\b", "", line.lower())
     contact_markers = [
         "@",
         "linkedin",

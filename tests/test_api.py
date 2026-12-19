@@ -943,3 +943,63 @@ def test_independent_applications(monkeypatch, tmp_path):
     assert api.get("/applications").json()["rows"] == []
     assert api.get(path).status_code == 404
     assert api.post(path, json=draft).status_code == 404
+
+
+def test_interview_consent_and_profile_isolation(tmp_path, monkeypatch):
+    import base64
+    import os
+    from apps.api.app.services import analysis_service
+
+    monkeypatch.setenv("TRUTHFIT_RETENTION_ENCRYPTION_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
+    api = client(tmp_path)
+    master = api.post("/resumes/parse", files={"file": ("x.txt", b"Skills: Python and SQL", "text/plain")}).json()
+    jd = "Required: automated pipeline scheduling with Airflow. Preferred: AWS."
+    data = {"resume_text": master["text"], "job_description": jd}
+    questions = api.post("/interview/questions", json=data).json()["questions"]
+    assert any("Airflow" in q["prompt"] for q in questions)
+    assert any("scheduled" in q["prompt"] for q in questions)
+    assert not api.get("/profile/contributions").json()
+    answer = "I configured GitHub Actions. Production verification is pending."
+    q = next(q for q in questions if "scheduled" in q["prompt"])
+    note = dict(**data, text=answer, category=q["category"], requirement=q["requirement"],
+                prompt=q["prompt"], company="Sample", job_title="Engineer")
+    assert api.post("/profile/interview", json={**note, "requirement": "fabricated"}).status_code == 422
+    assert api.post("/profile/interview", json=note).status_code == 409
+    assert api.put("/resumes/master", json=master).is_success
+    assert api.post("/profile/interview", json={**note, "resume_text": "different"}).status_code == 409
+    saved = api.post("/profile/interview", json=note).json()
+    assert saved["status"] == "user_confirmed"
+    assert api.post("/profile/interview", json=note).json() == saved
+    assert len(api.get("/profile/contributions").json()) == 1
+    origin, = api.get("/profile/contributions").json()[0]["origins"]
+    assert origin["requirement"] == q["requirement"] and origin["company"] == "Sample"
+    assert len(origin["posting_key"]) == 64
+    second = {**data, "use_profile": True, "job_description": "Required: production deployment on AWS."}
+
+    def suggestions(payload):
+        return [s for q in api.post("/interview/questions", json=payload).json()["questions"]
+                for s in q["suggestions"]]
+
+    assert suggestions(second)[0] == {"text": answer, "id": saved["id"]}
+    assert not suggestions({**second, "use_profile": False})
+    assert not suggestions({**second, "resume_text": "unrelated"})
+    data["interview_ids"] = [saved["id"]]
+    assert api.post("/analysis/run", json=data).status_code == 400
+    data["analysis_consent"] = True
+    api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
+    assert not suggestions(second)
+    assert api.post("/analysis/run", json=data).status_code == 409
+    api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_A
+    captured = {}
+
+    def generate(**kwargs):
+        captured.update(kwargs)
+        return sample_analysis()
+
+    monkeypatch.setattr(analysis_service, "generate_resume_analysis", generate)
+    assert api.post("/analysis/run", json=data).status_code == 202
+    assert captured["user_projects"] == answer
+    assert api.post("/analysis/run", json={**data, "user_projects": "x" * 5000}).status_code == 422
+    assert "Airflow" not in captured["formatting_guidance"]
+    api.delete("/profile/notes/" + saved["id"])
+    assert api.post("/analysis/run", json=data).status_code == 409

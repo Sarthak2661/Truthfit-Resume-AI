@@ -39,7 +39,7 @@ Under **Analyze > Additional profile details**, add a personal contribution, imp
 - Replacing the master refreshes resume-derived facts and preserves separate contributions. Deleting the master or letting it expire removes access to both.
 - The existing encrypted master record holds these facts. No additional database migration is required after Phase 1. Back up saved profiles before upgrading because the older reader cannot open the new encrypted payload format.
 
-Automated chat interviews and evidence-based resume generation remain planned.
+Full resume generation remains planned.
 
 ### Phase 3 - Multiple job descriptions
 
@@ -59,6 +59,16 @@ For optional search, set `BRAVE_SEARCH_API_KEY` on the API and worker, enter a r
 
 Public links, retrieval timestamps and topic labels are cached locally in `TRUTHFIT_RESEARCH_CACHE`. The next request refreshes entries older than seven days. Empty results expire after 15 minutes. Use persistent local storage per worker host. Existing applications keep their original research snapshot. Only controlled formatting choices enter generation, never search excerpts.
 
+### Phase 5 - Evidence interview
+
+In the Next.js app, open **Analyze**, parse a resume and extract the job requirements. Check the role, company and posting link before confirming answers. **Fill in missing details** is optional.
+
+1. TruthFit compares the job description with resume text. If you saved an encrypted master, it checks confirmed additions on that profile for related evidence. Choose **Reuse this answer**, answer afresh or skip. Suggestions are opt-in and keyword-based. A related answer may still describe a limitation.
+2. Follow-ups ask about tools, individual and team contributions, frequency, volume, performance, deployment, testing and business impact. Review the exact wording before confirming. For example, keep "Production verification is pending" alongside a claim about configuring a scheduled workflow.
+3. The progress bar and completion summary track confirmed answers, skipped questions and unresolved prompts. An answer records a user statement and does not independently verify a qualification. Excluding an answer removes it from this review. Interview answers and project notes share a 5,000-character limit.
+4. With a saved master, **Additional profile details** refreshes after confirmation. Each new interview entry keeps its original requirement, prompt and user-specific posting key in the encrypted profile. The key uses the normalized posting URL or the company, role and JD at confirmation time. These details can exist before a review is submitted. Reuse leaves the original source intact.
+
+Drafts stay in page memory. Session-only confirmations apply to the current review. Included answers are redacted before provider processing and may appear in retained results. Removing a profile detail does not delete existing analysis history. The interview uses rules without a model call. Role research guides formatting and never supplies candidate evidence.
 
 ## Current Product Status
 

@@ -7,6 +7,7 @@ import { createClient } from "../lib/supabase/client";
 import { e2eAuthBypassEnabled } from "../lib/e2e-auth";
 
 export type ResumeParseResult = {
+  request_id: string;
   filename: string;
   text: string;
   redacted_text: string;

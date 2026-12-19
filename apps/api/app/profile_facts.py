@@ -15,6 +15,7 @@ from apps.api.app.db.database import session_scope
 from apps.api.app.db.models import MasterResume
 from apps.api.app.db.repositories import get_or_create_user
 from apps.api.app.services.parse_service import parse_resume
+from apps.api.app.services.posting import application_key
 from source.services.privacy_storage import decrypt_retained_text, encrypt_retained_text
 
 router = APIRouter(prefix="/profile", tags=["profile"])
@@ -88,14 +89,23 @@ def active(row):
     return row is not None and row.expires_at.replace(tzinfo=timezone.utc) > datetime.now(timezone.utc)
 
 
-def mutate(current, operation):
+def mutate(current, operation, expected_resume=None, origin=None):
     with session_scope() as session:
         owner = get_or_create_user(session, current.subject, current.email)
         row = session.get(MasterResume, owner.id)
         if not active(row):
             raise HTTPException(409, "Save an encrypted master resume first.")
         data = unpack(row)
+        if expected_resume is not None and data["resume"]["text"].strip() != expected_resume.strip():
+            raise HTTPException(409, "Master resume changed. Refresh before confirming.")
         result = operation(data["facts"])
+        if origin is not None:
+            item = find(data["facts"], result["id"])
+            link = dict(posting_key=application_key(owner.id, origin), requirement=origin.requirement,
+                        prompt=origin.prompt, company=origin.company, role=origin.job_title)
+            origins = item.setdefault("origins", [])
+            if link not in origins:
+                origins.append(link)
         ciphertext, nonce = encode(data["resume"], data["facts"])
         changed = session.execute(update(MasterResume).where(
             MasterResume.user_id == owner.id, MasterResume.nonce == row.nonce
@@ -105,16 +115,20 @@ def mutate(current, operation):
         return result
 
 
-def add(current, item):
+def add(current, item, expected_resume=None, origin=None):
     def append(items):
         for existing in items:
             if len(list(unique([existing, item]))) == 1:
+                if expected_resume is not None and existing["text"] == item["text"]:
+                    existing.update(status="user_confirmed", modified_at=datetime.now(timezone.utc).isoformat())
+                elif expected_resume is not None:
+                    raise HTTPException(409, "Similar note already exists. Review your saved details.")
                 return {"id": existing["id"], "status": existing["status"]}
         if len(items) >= 2000:
             raise HTTPException(409, "Profile limit reached.")
         items.append(item)
         return {"id": item["id"], "status": item["status"]}
-    return mutate(current, append)
+    return mutate(current, append, expected_resume, origin)
 
 
 @router.post("/notes")
@@ -194,19 +208,63 @@ def contributions(response: Response, current: CurrentUser = Depends(get_current
         if not active(row):
             return []
         return [dict(id=item["id"], text=item["text"], category=item["category"],
-                     association=item["association"], confirmed=item["status"] == "user_confirmed")
+                     association=item["association"], **({"origins": item["origins"]} if item.get("origins") else {}),
+                     confirmed=item["status"] == "user_confirmed")
                 for item in unpack(row)["facts"] if item["source"] != "resume"]
 
 
-def confirmed_context(current, resume_text):
+def confirmed_items(current, resume_text):
     """Only explicitly confirmed additions for this exact master can leave the profile."""
     with session_scope() as session:
         owner = get_or_create_user(session, current.subject, current.email)
         row = session.get(MasterResume, owner.id)
         if not active(row):
-            return ""
+            return []
         data = unpack(row)
         if data["resume"]["text"] != resume_text:
-            return ""
-        return "\n".join(item["text"] for item in data["facts"]
-                         if item["status"] == "user_confirmed" and item["source"] != "resume")
+            return []
+        return [item for item in data["facts"]
+                if item["status"] == "user_confirmed" and item["source"] != "resume"]
+
+
+def confirmed_context(current, resume_text):
+    return "\n".join(item["text"] for item in confirmed_items(current, resume_text))
+
+
+class InterviewNote(BaseModel):
+    job_description: str = Field(min_length=1, max_length=100000)
+    requirement: str = Field(min_length=1, max_length=350)
+    prompt: str = Field(min_length=1, max_length=1000)
+    company: str = Field(default="", max_length=500)
+    job_title: str = Field(default="", max_length=500)
+    job_link: str = Field(default="", max_length=4096)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=3000)
+    category: Category
+    resume_text: str = Field(min_length=1, max_length=200000)
+
+
+@router.post("/interview")
+def confirm_interview(body: InterviewNote, current: CurrentUser = Depends(get_current_user)):
+    from apps.api.app.interview import questions
+    if not any(q["requirement"] == body.requirement and q["prompt"] == body.prompt
+               and q["category"] == body.category for q in questions(body.job_description, body.resume_text)):
+        raise HTTPException(422, "Refresh this interview before confirming.")
+    item = fact(body.text, body.category, "chat", "requirement interview", status="user_confirmed")
+    return add(current, item, expected_resume=body.resume_text, origin=body)
+
+
+def selected_notes(current, resume, ids):
+    if not ids:
+        return []
+    with session_scope() as session:
+        owner = get_or_create_user(session, current.subject, current.email)
+        row = session.get(MasterResume, owner.id)
+        if active(row):
+            data = unpack(row)
+            if data["resume"]["text"].strip() == resume.strip():
+                eligible = {item["id"]: item["text"] for item in data["facts"]
+                            if item["source"] != "resume" and item["status"] == "user_confirmed"}
+                if all(key in eligible for key in ids):
+                    return [eligible[key] for key in dict.fromkeys(ids)]
+    raise HTTPException(409, "A selected answer changed or expired. Review your profile before continuing.")

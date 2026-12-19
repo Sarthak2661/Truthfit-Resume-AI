@@ -3,6 +3,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTT
 from apps.api.app.auth import CurrentUser, get_current_user
 from apps.api.app.analysis_queue import enqueue_analysis
 from apps.api.app.config import max_page_size
+from apps.api.app.interview import router as interview_router
+from apps.api.app.profile_facts import selected_notes
+from source.services.resume_heatmap import redact_personal_details
 from apps.api.app.master import master_router
 from apps.api.app.applications import applications
 
@@ -46,6 +49,7 @@ from apps.api.app.services.privacy_service import (
 
 router = APIRouter()
 router.include_router(master_router)
+router.include_router(interview_router)
 router.include_router(applications)
 
 
@@ -104,6 +108,13 @@ def run_analysis_endpoint(
             status_code=400,
             detail="Analysis uses server-managed provider credentials.",
         )
+    if payload.interview_ids and not payload.analysis_consent:
+        raise HTTPException(400, "Confirm provider processing before sharing answers.")
+    notes = selected_notes(current_user, payload.resume_text, payload.interview_ids)
+    projects = "\n".join([*notes, payload.user_projects]).strip()
+    if len(projects) > 5000:
+        raise HTTPException(422, "Shorten project notes or exclude answers to fit 5,000 characters.")
+    payload = payload.model_copy(update={"user_projects": redact_personal_details(projects), "interview_ids": []})
     accepted = create_pending_analysis(
         payload=payload,
         request_id=request.state.request_id,

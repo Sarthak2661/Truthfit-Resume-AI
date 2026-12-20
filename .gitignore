@@ -26,3 +26,6 @@ apps/web/out/
 apps/web/tsconfig.tsbuildinfo
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Browser OCR assets copied from locked npm dependencies
+/apps/web/public/ocr/

@@ -1,5 +1,6 @@
 "use client";
 
+import type { PortalSession } from "../lib/portal-session";
 import { usePathname } from "next/navigation";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { createContext, useContext, useEffect, useState } from "react";
@@ -26,6 +27,7 @@ type AtsFormattingCheck = {
 };
 
 type Master = {
+  portals: Map<string,PortalSession>;
   resume: ResumeParseResult | null;
   setResume: (value: ResumeParseResult | null) => void;
   expires: string;
@@ -52,6 +54,7 @@ export function MasterSession({ children }: { children: React.ReactNode }) {
 }
 
 function Workspace({ owner, children }: { owner: string; children: React.ReactNode }) {
+  const [portals]=useState(()=>new Map<string,PortalSession>());
   const [resume, setResume] = useState<ResumeParseResult | null>(null);
   const [expires, setExpires] = useState("");
   const [ready, setReady] = useState(false);
@@ -70,7 +73,7 @@ function Workspace({ owner, children }: { owner: string; children: React.ReactNo
       }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [owner]);
-  return <Context.Provider value={{ resume, setResume, expires, setExpires, ready }}>
+  return <Context.Provider value={{ portals, resume, setResume, expires, setExpires, ready }}>
     {failed && <p role="alert">Saved resume unavailable. Refresh to retry.</p>}
     {children}
   </Context.Provider>;

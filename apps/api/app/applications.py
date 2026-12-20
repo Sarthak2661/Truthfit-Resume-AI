@@ -10,7 +10,8 @@ from sqlalchemy.orm import selectinload
 
 from apps.api.app.auth import CurrentUser, get_current_user
 from apps.api.app.db.database import session_scope
-from apps.api.app.db.models import AnalysisRun
+from apps.api.app.db.models import AnalysisRun, MasterResume
+from apps.api.app.profile_facts import active, add, fact, unpack
 from apps.api.app.db.repositories import get_or_create_user
 from apps.api.app.services.parse_service import _extract_requirements
 from apps.api.app.services import resume_builder as builder, rewrite
@@ -126,6 +127,61 @@ def live_application(session, current, run_id, lock=False):
     if not run:
         raise HTTPException(404, "Completed application unavailable.")
     return run
+
+
+class PortalFact(BaseModel):
+    model_config = {"extra": "forbid", "str_strip_whitespace": True}
+    text: str = Field(min_length=1, max_length=3000)
+    confirmed: bool = False
+
+
+def matching_profile(session, run):
+    master = session.get(MasterResume, run.user_id)
+    if not active(master):
+        raise HTTPException(409, "Save an encrypted master resume before adding evidence.")
+    profile = unpack(master)
+    if redact_personal_details(profile["resume"]["text"]).strip() != run.resume.redacted_text.strip():
+        raise HTTPException(409, "Saved resume differs from this application.")
+    return profile
+
+
+@applications.post("/{run_id}/answer-sources")
+def save_portal_fact(run_id: str, body: PortalFact, current: CurrentUser = Depends(get_current_user)):
+    if not body.confirmed:
+        raise HTTPException(422, "Confirm the fact before saving.")
+    with session_scope() as session:
+        run = live_application(session, current, run_id)
+        expected = matching_profile(session, run)["resume"]["text"]
+        item = fact(body.text, "professional experience", "chat", "application:" + run.id,
+                    status="user_confirmed")
+        item["origins"] = [dict(posting_key=run.posting_key, company=run.job.company,
+                                role=run.job.title, requirement="Application follow-up",
+                                prompt="What did you personally do and verify?")]
+    return add(current, item, expected_resume=expected)
+
+
+@applications.get("/{run_id}/answer-sources")
+def answer_sources(run_id: str, response: Response, include_profile: bool = False,
+                   current: CurrentUser = Depends(get_current_user)):
+    """Serve scoped facts only. Portal questions and declarations stay on the device."""
+    response.headers["Cache-Control"] = "private, no-store"
+    with session_scope() as session:
+        run = live_application(session, current, run_id)
+        base = run.resume.redacted_text
+        notes = list((run.result_json or {}).get("rewrite_answers", []))
+        versions = run.application_versions or []
+        approved = ""
+        for version in reversed(versions):
+            if version.get("state") == "Approved":
+                approved = version["text"]
+                notes.extend(version.get("follow_ups", []))
+                break
+        if include_profile:
+            profile = matching_profile(session, run)
+            notes.extend(redact_personal_details(item["text"]) for item in profile["facts"]
+                         if item["status"] == "user_confirmed" and item["source"] != "resume")
+        facts = rewrite.inventory(base, notes)
+        return {"facts": facts, "skills": supported(run), "approved": approved}
 
 
 @applications.post("/{run_id}/rewrite")

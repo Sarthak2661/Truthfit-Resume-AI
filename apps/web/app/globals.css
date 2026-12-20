@@ -1650,3 +1650,11 @@ html[data-theme="dark"] .success {
 .builder pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-family: inherit; }
 .builder .added { background: #d1fae5; color: #065f46; }
 .builder .removed { background: #fee2e2; color: #991b1b; }
+
+.portal-panel { margin-top: 1.5rem; scroll-margin-top: 6rem; }
+.portal-panel fieldset { border: 0; padding: 0; margin: 0; }
+.portal-panel :is(fieldset, article, label, select, input, details) { min-width: 0; max-width: 100%; }
+.portal-panel .answer-card { background: var(--panel-soft); overflow-wrap: anywhere; }
+.answer-card h4 { margin: 0; font-size: 1.1rem; }
+.answer-card pre { margin: 0; background: var(--panel); padding: 1rem; border-radius: .75rem; }
+.answer-source { display: block; margin: .65rem 0; }

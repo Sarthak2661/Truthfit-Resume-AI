@@ -1047,12 +1047,18 @@ def test_rewrite_integrity_and_export(tmp_path, monkeypatch):
     assert result["text"].startswith("Skills\nPython and SQL\nProjects\nDeveloped Python reports.")
     assert api.get(path+"/versions/7/export").status_code == 409
     build = path+"/versions/7/build/"
+    sources = path+"/answer-sources"
+    response = api.get(sources)
+    assert response.is_success and "no-store" in response.headers["cache-control"]
+    assert any("Python" in item["text"] for item in response.json()["facts"].values())
+    assert api.get(sources+"?include_profile=true").status_code == 409
     layout_path = path+"/versions/7/layout"
     assert api.put(layout_path, json={}).status_code == 409
     assert api.post(build+"pdf", json={}).status_code == 409
     assert api.post(path+"/versions/7/approve").is_success
     assert api.put(layout_path, json={"template": "Data engineer", "contact_space": True}).is_success
     saved = api.get(path).json()["versions"][6]["layout"]
+    assert api.get(sources).json()["approved"] == result["text"]
     assert saved["template"] == "Data engineer" and "contact_space" not in saved
     preview = api.post(build+"preview", json={}).json()
     assert preview["pages"] and preview["diff"]
@@ -1071,6 +1077,8 @@ def test_rewrite_integrity_and_export(tmp_path, monkeypatch):
     assert api.post(path+"/rewrite", json={**args, "version": 7}).status_code == 502
     assert len(api.get(path).json()["versions"]) == 7
     api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
+    assert api.get(sources).status_code == 404
+    assert api.post(sources, json={"confirmed": True, "text": "Built tools."}).status_code == 404
     assert api.put(layout_path, json={}).status_code == 404
     assert api.post(build+"docx", json={}).status_code == 404
     assert api.get(path+"/versions/7/export").status_code == 404
@@ -1087,3 +1095,47 @@ def test_rewrite_deterministic_checks():
     assert not deterministic("Developed Python workflows.", evidence)
     assert deterministic("Deployed in production", ["Deployed locally. Production verification pending."])
     assert deterministic("Tested in production", ["Not tested in production"])
+
+
+def test_application_answer_sources_opt_in(tmp_path, monkeypatch):
+    import base64
+    import os
+    from apps.api.app.services import analysis_service
+
+    monkeypatch.setenv("TRUTHFIT_RETENTION_ENCRYPTION_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
+    monkeypatch.setattr(analysis_service, "generate_resume_analysis", lambda **kwargs: sample_analysis())
+    api = client(tmp_path)
+    parsed = api.post("/resumes/parse", files={"file": ("x.txt", b"Projects\nBuilt SQL tools.", "text/plain")}).json()
+    assert api.put("/resumes/master", json=parsed).is_success
+    data = dict(create_application=True, resume_text=parsed["text"], company="Test", job_title="Developer",
+                job_description="Python, SQL and AWS required for reporting.", analysis_consent=True)
+    run = api.post("/analysis/run", json=data).json()["run_id"]
+    url = f"/applications/{run}/answer-sources"
+    note = dict(text="Implemented daily scheduling.", category="projects", source="chat")
+    item = api.post("/profile/notes", json=note).json()
+    assert note["text"] not in api.get(url+"?include_profile=true").text
+    assert api.post("/profile/notes/"+item["id"]+"/approve").is_success
+    assert note["text"] not in api.get(url).text
+    response = api.get(url+"?include_profile=true")
+    assert note["text"] in response.text and "AWS" not in response.text
+    assert api.delete("/profile/notes/"+item["id"]).is_success
+    assert note["text"] not in api.get(url+"?include_profile=true").text
+    body = {"text": "I tested Airflow locally."}
+    assert api.post(url, json=body).status_code == 422
+    assert api.post(url, json={**body, "confirmed": True, "question": "private"}).status_code == 422
+    saved = api.post(url, json={**body, "confirmed": True}).json()
+    assert saved["status"] == "user_confirmed"
+    assert api.post(url, json={**body, "confirmed": True}).json()["id"] == saved["id"]
+    assert body["text"] not in api.get(url).text
+    assert body["text"] in api.get(url+"?include_profile=true").text
+    other = api.post("/resumes/parse", files={"file": ("y.txt", b"Projects\nCreated reports.", "text/plain")}).json()
+    assert api.put("/resumes/master", json=other).is_success
+    assert api.post(url, json={**body, "confirmed": True}).status_code == 409
+
+
+def test_portal_action_sentence_redaction():
+    from source.services.resume_heatmap import redact_personal_details
+
+    assert redact_personal_details("Built SQL reports.") == "Built SQL reports."
+    assert "Jane DOE" not in redact_personal_details("Jane DOE")
+    assert "user@example.com" not in redact_personal_details("Built SQL reports. user@example.com")

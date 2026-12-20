@@ -1,5 +1,6 @@
 "use client";
 
+import { ApplicationAssistant } from "./ApplicationAssistant";
 import { RewriteEditor } from "./RewriteEditor";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -12,6 +13,7 @@ export function Applications() {
   const [data,setData] = useState<{rows:Row[]; recurring:Record<string,number>}>();
   const [error,setError] = useState("");
   const [chosen,setChosen] = useState<string[]>([]);
+  const [assistant,setAssistant] = useState("");
   const [active,setActive] = useState("");
   async function load() {
     try {
@@ -37,12 +39,16 @@ export function Applications() {
         <td><Link href={"/analysis/"+r.id}>{r.company || "Company unspecified"} · {r.role || "View posting"}</Link></td>
         <td>{r.score===null?"Pending":r.score+"%"}</td><td>{r.supported.length}</td><td>{r.gaps.length}</td>
         <td>{r.status}</td><td><button className="button secondary" disabled={r.score===null}
-          onClick={()=>setActive(active===r.id?"":r.id)}>{r.state}{r.version?" v"+r.version:""} · Rewrite / edit</button></td>
+          onClick={()=>setActive(active===r.id?"":r.id)}>{r.state}{r.version?" v"+r.version:""} · Rewrite / edit</button>
+          <button className="button secondary" disabled={r.score===null} aria-expanded={assistant===r.id}
+            onClick={()=>setAssistant(assistant===r.id?"":r.id)}>Application assistant</button></td>
       </tr>)}</tbody></table></div>
       <div style={{display:"flex",gap:16,overflowX:"auto"}}>{data.rows.filter(r=>chosen.includes(r.id)).map(r=>
         <article className="card" key={r.id} style={{minWidth:260,flex:1}}><h3>{r.company} · {r.role}</h3>
           {(["mandatory","preferred","supported","gaps"] as const).map(k=><div key={k}><strong style={{textTransform:"capitalize"}}>{k}</strong>
             <p>{r[k].join(" · ") || "None detected"}</p></div>)}</article>)}</div>
+      {data.rows.filter(r=>r.id===assistant).map(r=>
+        <ApplicationAssistant key={r.id} id={r.id} company={r.company} role={r.role} close={()=>setAssistant("")}/>)}
       {data.rows.filter(r=>r.id===active).map(r=><RewriteEditor key={r.id} id={r.id} label={r.company+" · "+r.role} refresh={load}/>)}
     </>}
   </section>;

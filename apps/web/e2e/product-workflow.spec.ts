@@ -1,3 +1,4 @@
+import {checkAnswer,dedupe,draft,fields,kind,limits,matches,missing} from "../lib/application-answers";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -261,4 +262,181 @@ test("local bank, posting flags and evidence-only preparation stay on device", a
   await page.getByText("Clear workspace").click();
   await expect(page.getByText("0 local facts")).toBeVisible();
   expect(outbound).toEqual([]);
+});
+
+
+test("portal assistant reads screenshots locally and keeps declarations manual",async ({page,request,context})=>{
+  test.setTimeout(60000);
+  const res=await request.post(apiUrl+"/analysis/run",{
+    headers:{Authorization:"Bearer truthfit-e2e-token"},
+    data:{create_application:true,analysis_consent:true,company:"Portal Example",job_title:"Data Engineer",
+      resume_text:"Projects\nBuilt SQL reports.\nTested SQL transformations.\nCreated Python tools.\nReduced manual checks.",
+      job_description:"SQL, AWS, Python and data validation required for reporting."}
+  });
+  expect(res.status()).toBe(202);
+  await context.grantPermissions(["clipboard-read","clipboard-write"]);
+  await page.goto("/dashboard");
+  await page.getByRole("row").filter({hasText:"Portal Example"}).getByText("Application assistant").click();
+  const panel=page.getByRole("region",{name:"Application assistant"});
+  const form=panel.getByRole("textbox",{name:/Paste a question/});
+  const leaked:string[]=[];
+  page.on("request",r=>{
+    if(r.method()==="POST"&&r.url().startsWith(apiUrl)||/PrivateSalary|Explain your SQL/.test(r.url()+(r.postData()||"")))leaked.push(r.url());
+  });
+  const image=await page.evaluate(()=>{
+    const canvas=document.createElement("canvas");
+    canvas.width=850;canvas.height=120;
+    const c=canvas.getContext("2d")!;
+    c.fillStyle="white";c.fillRect(0,0,850,120);
+    c.font="36px Arial";c.fillStyle="black";c.fillText("Explain your SQL experience",30,72);
+    return canvas.toDataURL().split(",")[1];
+  });
+  await panel.getByLabel("Read screenshot").setInputFiles({name:"portal.png",mimeType:"image/png",buffer:Buffer.from(image,"base64")});
+  await expect(form).toHaveValue(/SQL experience/i,{timeout:25000});
+  await form.fill((await form.inputValue())+"\nExpected salary\nExplain your AWS experience\nWhy do you want to join our company?\nVoluntary disclosure\nGive a STAR example.");
+  await panel.getByText("Map questions").click();
+  const cards=panel.getByRole("article");
+  await expect(cards).toHaveCount(6);
+  const sql=cards.first();
+  await sql.getByText("Generate answer").click();
+  await expect(sql.locator("pre")).toContainText("I built SQL reports and tested SQL transformations.");
+  await expect(sql.getByText(/Evidence used/)).toContainText("E001");
+  await sql.getByText("Shorten").click();
+  await expect(sql.locator("pre")).not.toContainText("transformations");
+  await sql.getByRole("button",{name:"Regenerate"}).click();
+  await sql.getByText("Edit",{exact:true}).click();
+  await sql.getByLabel("Your answer").fill("I tested SQL transformations.");
+  await sql.getByText("Copy answer").click();
+  await expect(sql.getByRole("status")).toContainText("Copied");
+  await sql.getByLabel("Maximum words").fill("2");
+  await expect(sql.getByText("Copy answer")).toBeDisabled();
+  for(const i of [1,4])await expect(cards.nth(i).getByText("Generate answer")).toHaveCount(0);
+  await cards.nth(1).getByLabel("Your answer").fill("PrivateSalary");
+  await expect(cards.nth(2).getByText("Generate answer")).toBeDisabled();
+  await expect(cards.nth(3).getByText("Generate answer")).toBeDisabled();
+  await cards.nth(3).getByLabel("Your reason for applying").fill("I enjoy reporting.");
+  await cards.nth(3).getByText("Generate answer").click();
+  await expect(cards.nth(3).locator("pre")).toContainText("I enjoy reporting.");
+  const star=cards.last();
+  await expect(star.getByText("Generate answer")).toBeDisabled();
+  for(const [i,name] of ["Situation","Task","Action","Result"].entries()){
+    await star.getByRole("combobox",{name,exact:true}).selectOption("E00"+(i+1));
+  }
+  await star.getByText("Generate answer").click();
+  await expect(star.locator("pre")).toContainText("Result: Reduced manual checks.");
+  await panel.getByText("Close and clear").click();
+  await expect(panel).toHaveCount(0);
+  expect(leaked).toEqual([]);
+});
+
+
+test("portal assistant protects edited drafts, tracks gaps and exports reviewed answers",async ({page,request})=>{
+  test.setTimeout(60000);
+  const headers={Authorization:"Bearer truthfit-e2e-token"};
+  const text="Projects\nBuilt SQL reports.\nCreated a star schema.\nDeployed ETL pipelines in production.";
+  const parsed=await request.post(apiUrl+"/resumes/parse",{headers,multipart:{
+    file:{name:"test.txt",mimeType:"text/plain",buffer:Buffer.from(text)}}});
+  const master=await parsed.json();
+  expect((await request.put(apiUrl+"/resumes/master",{headers,data:master})).ok()).toBeTruthy();
+  const run=await request.post(apiUrl+"/analysis/run",{headers,data:{
+    create_application:true,analysis_consent:true,company:"Draft Example",job_title:"Data Engineer",
+    resume_text:master.text,job_description:"SQL reporting and data pipelines.",confirmed_answers:["Built SQL reports."]}});
+  expect(run.status()).toBe(202);
+  await page.goto("/dashboard");
+  const open=page.getByRole("row").filter({hasText:"Draft Example"}).getByText("Application assistant");
+  await open.click();
+  const panel=page.getByRole("region",{name:"Application assistant"});
+  const form=panel.getByRole("textbox",{name:/Paste a question/});
+  const png=await page.evaluate(()=>{
+    const canvas=document.createElement("canvas");
+    canvas.width=1200;canvas.height=140;
+    const c=canvas.getContext("2d")!;
+    c.fillStyle="white";c.fillRect(0,0,1200,140);c.fillStyle="black";c.font="34px Arial";
+    c.fillText("SQL experience",30,80);c.fillText("Notice period",640,80);
+    return canvas.toDataURL().split(",")[1];
+  });
+  await panel.getByLabel(/Read two equal/).check();
+  await panel.getByLabel("Read screenshot").setInputFiles({name:"two.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
+  await expect(form).toHaveValue(/SQL experience\s*\nNotice period/i,{timeout:20000});
+  await form.fill("Explain SQL and AWS (30 words, 200 characters)\nExpected CTC\nExplain production ETL pipelines.\nExplain production ETL pipelines\nDescribe a star schema.");
+  await panel.getByText("Map questions").click();
+  const cards=panel.getByRole("article");
+  await expect(cards).toHaveCount(4);
+  const sql=cards.first();
+  await expect(sql.getByLabel("Maximum words")).toHaveValue("30");
+  await expect(sql.getByLabel("Maximum characters")).toHaveValue("200");
+  await sql.getByText("Generate answer").click();
+  await expect(sql.locator("pre")).toHaveText("I built SQL reports.");
+  await expect(sql.getByText(/Evidence used/)).toContainText("E001, E004");
+  await expect(sql.getByText(/Not covered in this answer/)).toContainText("AWS");
+  await expect(sql.getByText("Copy answer")).toBeDisabled();
+  await sql.getByText("Edit",{exact:true}).click();
+  const answer=sql.getByLabel("Your answer");
+  await answer.fill("My own SQL draft");
+  await sql.getByLabel("Tone").selectOption("Technical");
+  await expect(answer).toHaveValue("My own SQL draft");
+  page.once("dialog",dialog=>dialog.dismiss());
+  await sql.getByRole("button",{name:"Regenerate"}).click();
+  await expect(answer).toHaveValue("My own SQL draft");
+  await panel.getByText("Keep drafts and close").click();
+  await open.click();
+  await expect(answer).toHaveValue("My own SQL draft");
+  await expect(sql.getByText(/Unverified wording/)).toBeVisible();
+  await sql.getByText("Ask follow-up").click();
+  await sql.getByLabel(/What did you personally do/).fill("I tested AWS locally.");
+  await sql.getByText("Confirm and save evidence").click();
+  await expect(sql.getByRole("checkbox",{name:/I tested AWS/})).toBeVisible();
+  await expect(answer).toHaveValue("My own SQL draft");
+  await cards.nth(1).getByLabel("Your answer").fill("Private salary");
+  await cards.nth(2).getByText("Generate answer").click();
+  await expect(cards.nth(2).locator("pre")).toContainText("I deployed ETL pipelines in production.");
+  await expect(cards.nth(3).getByLabel("Tone")).toBeVisible();
+  const download=page.waitForEvent("download");
+  await panel.getByText("Download answer sheet").click();
+  const sheet=fs.readFileSync(await (await download).path(),"utf8");
+  expect(sheet).toContain("I deployed ETL");
+  expect(sheet).not.toMatch(/Private salary|My own SQL draft|E003/);
+  await panel.getByText("Collapse completed").click();
+  await expect(cards.nth(2).getByText("Expand")).toBeVisible();
+  await panel.getByText("Private preferences (optional)").click();
+  const pref=panel.getByLabel("Preferred location",{exact:true});
+  await pref.fill("Private city");
+  await panel.getByLabel("Preferences passphrase").fill("sample-test-passphrase");
+  const file=page.waitForEvent("download");
+  await panel.getByText("Save encrypted preferences").click();
+  const bytes=fs.readFileSync(await (await file).path());
+  expect(bytes.toString()).not.toContain("Private city");
+  await panel.getByText("Clear preferences from memory").click();
+  await panel.getByLabel("Preferences passphrase").fill("sample-test-passphrase");
+  await panel.getByLabel("Open encrypted preferences").setInputFiles({name:"prefs.json",mimeType:"application/json",buffer:bytes});
+  await expect(pref).toHaveValue("Private city");
+});
+
+
+test("portal rules preserve caveats, check claims and distinguish technical questions",()=>{
+  const bank=dedupe({skills:[],approved:"Built SQL pipelines. Production verification pending.",
+    facts:{
+      E001:{text:"Built SQL pipelines.",source:"resume",section:"Relevant Projects"},
+      E002:{text:"Built SQL pipelines.",source:"confirmed",section:"Additional contributions"},
+      E003:{text:"I tested locally. Production verification is pending.",source:"confirmed",section:"Additional contributions"},
+      E004:{text:"Deployed Python workflows in production.",source:"resume",section:"Relevant Projects"},
+    }});
+  expect(fields("Explain SQL.\n  explain  sql?\nExpected CTC")).toEqual(["Explain SQL.","Expected CTC"]);
+  expect(limits("Max 30 words, 1,500 characters")).toEqual({words:30,chars:1500});
+  expect(kind("Describe your star schema.")).toBe("experience");
+  expect(kind("Explain your high error rate")).toBe("experience");
+  expect(kind("Expected hourly rate?")).toBe("manual");
+  expect(kind("Salary expectations and SQL experience")).toBe("manual");
+  expect(matches("Describe production Python workflows",bank)).toEqual(["E004"]);
+  expect(matches("Describe a production failure",bank)).toEqual([]);
+  expect(missing("SQL and AWS",bank.facts.E001.text)).toContain("AWS");
+  const original=draft(["E001","E003"],bank,"Professional",150,0,"",0);
+  expect(original.claims[0].ids).toEqual(["E001","E002"]);
+  expect(draft(["E001","E003"],bank,"Concise",5,0,"",0).text).toBe("");
+  expect(draft(["E001","E003"],bank,"Concise",30,0,"",0).text).toContain("pending");
+  const changes=checkAnswer("I deployed AWS in production at 40% lower cost.",bank,original,"");
+  expect(changes.warnings.join(" ")).toMatch(/40%/);
+  expect(changes.warnings.join(" ")).toMatch(/production status/);
+  expect(changes.warnings.join(" ")).toMatch(/Unverified/);
+  expect(changes.warnings.join(" ")).toMatch(/qualification/);
 });

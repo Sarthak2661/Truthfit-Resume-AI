@@ -108,6 +108,28 @@ Under **Application preparation**, select evidence for a cover letter or map evi
 
 **Local-first mode** at `/local` accepts pasted facts, TXT and a saved local evidence JSON file. The evidence and job text stay in browser memory. Reload or clear the workspace to discard them. **Save encrypted backup** downloads only the facts as a JSON file encrypted with AES-GCM. Use the same passphrase (at least 12 characters) to reopen the file. The browser derives the key with PBKDF2-SHA-256 and a random salt. There is no passphrase recovery. Keep finished resumes and clipboard copies private because they are readable without a passphrase. Provider analysis, version approval and verified resume downloads require the regular workspace.
 
+### Phase 8 - Company application question assistant
+
+Open **Dashboard > Compare applications > Application assistant** on a completed posting. Choose from 29 examples, paste a form or read an English screenshot. For two equal columns, select the left-first option before opening the image. Tesseract runs locally with assets copied from npm. Review the extracted lines and remove instructions or filled values before mapping. Each form supports 25 fields and 12,000 characters.
+
+**Prepare a response**
+
+1. Select **Map questions**. Repeated questions with minor case, spacing or punctuation differences are combined. Check the suggested word and character limits against the portal.
+2. Review matched facts. Matching uses the redacted application snapshot, confirmed analysis answers and follow-ups from the latest approved version. Duplicate facts keep their source IDs. You can include additional confirmed facts from a matching encrypted profile.
+3. Select **Ask follow-up** to provide missing professional evidence. Only **Confirm and save evidence** sends the new fact to your saved master. Skipping leaves the bank unchanged. Company motivation needs your own reason. Select four facts from one event for STAR responses.
+4. Choose professional, conversational, concise, technical or bullet-point wording. Review the citations and missing topics. Shortening preserves detected qualifications or asks you to adjust the limit. Tone changes retain your draft. Regenerating asks before replacing edited text.
+5. Review warnings about unverified wording, missing requirements, numbers, tools or possible conflicts with the latest approved resume. Resolve or acknowledge the warnings before copying. Manually written declarations are self-reported. Keep optional disclosures blank if you prefer.
+
+**Drafts and exports**
+
+- **Keep drafts and close** retains answers in tab memory per application and signed-in workspace. **Close and clear**, a reload or sign-out discards them. Closing preferences clears their inputs. Save an optional encrypted preferences file with a separate passphrase of at least 12 characters to reuse personal details. Preferences never autofill declarations.
+- Track ready answers, collapse completed cards, copy individual responses or download a plain-text question and answer sheet. Bulk output includes ready answers only. Manual fields require explicit inclusion. Citations stay out of copied text. Clipboard and text files can retain personal data.
+- The authenticated GET and POST routes at `/applications/{run_id}/answer-sources` check application ownership and expiry. GET returns the owner's selected sources. POST requires explicit confirmation and a matching saved profile. Evidence IDs refer to the loaded set.
+
+**Limits** — Matching, drafting and consistency checks use local rules and source text. They can miss paraphrases, complex contradictions, unrelated uses of a keyword and unusual portal formats. Matching an evidence line cannot prove it is true. Review the final wording and the employer's application rules. No form is submitted automatically.
+
+See the [company application question guide](docs/application-questions.md) for examples and employer sources.
+
 ## Current Product Status
 
 The following security and reliability features are implemented. Hosted deployment and live-service verification remain separate release checks:

@@ -151,6 +151,10 @@ def _looks_like_name(line: str) -> bool:
         return False
     if re.match(r"^\s*(?:technical +)?skills\s*:", line, re.I):
         return False
+    # Short action sentences in confirmed portal notes can resemble names.
+    if re.fullmatch(r"(?:Built|Created|Implemented|Developed|Tested|Validated|Deployed) "
+                    r"[A-Z][A-Z0-9+#]+ [a-z]+(?: [a-z]+)*[.!]", line):
+        return False
     if any(char.isdigit() for char in line):
         return False
 

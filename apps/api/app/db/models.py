@@ -165,3 +165,8 @@ class MasterResume(Base):
     ciphertext: Mapped[str] = mapped_column(Text)
     nonce: Mapped[str] = mapped_column(String(255))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+from apps.api.app.db.history_schema import define  # noqa: E402
+
+HISTORY_TABLES = define(Base.metadata)

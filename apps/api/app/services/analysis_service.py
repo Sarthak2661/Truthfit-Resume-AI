@@ -79,7 +79,9 @@ def create_pending_analysis(
                 posting_key = application_key(owner_id, payload)
                 existing = session.scalar(select(AnalysisRun).where(
                     AnalysisRun.user_id == owner_id, AnalysisRun.posting_key == posting_key))
-                if existing:
+                if existing and existing.expires_at.replace(tzinfo=timezone.utc) <= now:
+                    repositories.delete_analysis_run(session, existing)
+                elif existing:
                     return _analysis_run_response(existing, request_id, replayed=True)
             start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
             limit = daily_analysis_quota()
@@ -253,6 +255,8 @@ def process_analysis_run(run_id: str, payload_data: dict, request_id: str) -> No
                 return
             repositories.complete_analysis_run(session, run, normalized)
             if run.posting_key:
+                from apps.api.app.db.history import initialize
+                initialize(session, run)
                 repositories.update_tracker_status(session, run, "Saved")
             repositories.add_evidence_records(session, run.id, normalized)
             repositories.add_agent_event(
@@ -523,6 +527,9 @@ def _tracker_item(run) -> TrackerItem:
         job_link=job_link,
         match_score=run.overall_score,
         tracker_status=_tracker_status(run),
+        has_history=bool(run.posting_key and run.status == "completed"),
+        submitted_version=tracker.get("submitted_version"),
+        submitted_format=tracker.get("submitted_format", ""),
         notes=str(tracker.get("notes") or ""),
         priority=str(tracker.get("priority") or "Normal"),
         applied_at=str(tracker.get("applied_at") or ""),

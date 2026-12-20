@@ -35,6 +35,9 @@ jobs:
       - name: Run LLM evaluation fixtures
         run: pytest -q -m evaluation
 
+      - name: Report unsupported claims
+        run: python -m scripts.evaluate_claims
+
       - name: Run lint
         run: ruff check .
 
@@ -182,3 +185,12 @@ jobs:
           done
           python tests/load/run_load.py --base-url http://127.0.0.1:8011 --token truthfit-e2e-token --scenario parse --requests 12 --concurrency 3
           python tests/load/run_load.py --base-url http://127.0.0.1:8011 --token truthfit-e2e-token --scenario analysis --requests 12 --concurrency 3
+
+  containers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build API and frontend images with synthetic settings
+        run: |
+          docker build --target api -t truthfit-api:test .
+          docker build --target web --build-arg NEXT_PUBLIC_TRUTHFIT_API_URL=http://127.0.0.1:8000 --build-arg NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=test-publishable-key -t truthfit-web:test .

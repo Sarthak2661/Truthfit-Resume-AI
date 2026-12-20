@@ -9,9 +9,10 @@ import {useMaster} from "./MasterSession";
 import {PortalPreferences} from "./PortalPreferences";
 import {PortalAnswer} from "./PortalAnswer";
 
-type Props={id:string;company:string;role:string;close:()=>void};
+type Props={changed:()=>void;latest:number;id:string;company:string;role:string;close:()=>void};
 
-export function ApplicationAssistant({id,company,role,close}:Props){
+export function ApplicationAssistant({id,company,role,close,latest,changed}:Props){
+  const [version,setVersion]=useState(0);
   const {portals}=useMaster();
   const [session,setSession]=useState(()=>portals.get(id)??emptySession());
   const {form,questions,profile,answers}=session;
@@ -78,7 +79,7 @@ export function ApplicationAssistant({id,company,role,close}:Props){
         <button className="button secondary" onClick={close}>Keep drafts and close</button>
         <button className="button secondary" onClick={()=>{portals.delete(id);close();}}>Close and clear</button>
       </div></div>
-    <small>Drafts stay in memory for this application until reload, sign-out or clearing. Review claims and project ownership before sharing.</small>
+    <small>Unsaved drafts stay in memory for this application until reload, sign-out or clearing. Review claims and project ownership before sharing.</small>
     <PortalPreferences/>
     <fieldset className="form" disabled={busy}>
       <label><input type="checkbox" checked={profile} disabled={loading} onChange={e=>{
@@ -127,6 +128,21 @@ export function ApplicationAssistant({id,company,role,close}:Props){
           change({answers:next});
         }}>Collapse completed</button>
       </div>
+      <details><summary>Save answers for this application</summary>
+        <p>Save the ready questions and answers listed for bulk output to your encrypted application history. This sends that content to the server.</p>
+        <label>Associate answers with<select className="select" value={version} onChange={e=>setVersion(Number(e.target.value))}>
+          {Array.from({length:latest+1},(_,n)=><option key={n} value={n}>{n?"v"+n:"Original"}</option>)}
+        </select></label>
+        <button className="button secondary" disabled={!sheet} onClick={async()=>{
+          try{
+            if(sheet.length>40000){notify("Reduce the sheet to 40,000 characters.");return;}
+            const r=await authenticatedFetch("/applications/"+id+"/versions/"+version+"/journal",{
+              method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind:"answers",text:sheet})});
+            if(!r.ok)throw Error();
+            changed();notify("Answers saved. Open version history to view them.");
+          }catch{notify("Could not save answers. Check encrypted storage availability.");}
+        }}>Save encrypted answers</button>
+      </details>
       <small role="status">{notice}</small>
       {questions.map(q=><PortalAnswer key={q+":"+refresh} question={q} bank={bank} state={answers[q]}
         update={patch=>change({answers:{...answers,[q]:{...answers[q],...patch}}})} confirmFact={confirmFact}/>)}

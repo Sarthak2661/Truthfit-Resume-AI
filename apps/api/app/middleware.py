@@ -115,7 +115,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.url.path == "/health":
             return await call_next(request)
 
-        group = "analysis" if request.url.path in {"/analysis/run", "/tailor"} else "general"
+        group = "analysis" if (request.url.path in {"/analysis/run", "/tailor"}
+                               or request.url.path.endswith("/rewrite")) else "general"
         limit = self.analysis_limit if group == "analysis" else self.default_limit
         key = f"{group}:{_request_identity(request)}"
         try:

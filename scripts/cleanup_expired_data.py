@@ -9,6 +9,8 @@ from apps.api.app.services.privacy_service import cleanup_expired_data  # noqa: 
 
 
 if __name__ == "__main__":
+    from apps.api.app.db.database import initialize_database
+    initialize_database()
     deleted = cleanup_expired_data()
     print(
         "Deleted "

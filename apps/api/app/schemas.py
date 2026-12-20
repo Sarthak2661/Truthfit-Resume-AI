@@ -199,6 +199,9 @@ class TrackerItem(BaseModel):
     job_link: str = ""
     match_score: int
     tracker_status: str
+    has_history: bool = False
+    submitted_version: int | None = None
+    submitted_format: str = ""
     notes: str = ""
     priority: str = "Normal"
     applied_at: str = ""

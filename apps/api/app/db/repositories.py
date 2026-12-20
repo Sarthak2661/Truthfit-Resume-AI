@@ -304,6 +304,8 @@ def account_data_summary(session: Session, user_id: str) -> dict:
 
 
 def delete_analysis_run(session: Session, run: AnalysisRun) -> dict[str, int]:
+    from apps.api.app.db.history import remove
+    remove(session, run)
     resume_id = run.resume_id
     job_id = run.job_id
     session.execute(delete(Evidence).where(Evidence.analysis_run_id == run.id))
@@ -445,11 +447,15 @@ def replace_skill_gap_records(
     return records
 
 
+def active_owner(user_id: str):
+    return (AnalysisRun.user_id == user_id) & (AnalysisRun.expires_at > datetime.now(timezone.utc))
+
+
 def get_analysis_run(session: Session, run_id: str, user_id: str) -> AnalysisRun | None:
     return session.scalar(
         select(AnalysisRun).where(
             AnalysisRun.id == run_id,
-            AnalysisRun.user_id == user_id,
+            active_owner(user_id),
         )
     )
 
@@ -496,7 +502,7 @@ def list_analysis_runs(
 ) -> list[AnalysisRun]:
     statement = (
         select(AnalysisRun)
-        .where(AnalysisRun.user_id == user_id)
+        .where(active_owner(user_id))
         .order_by(AnalysisRun.created_at.desc())
         .offset(offset)
         .limit(limit)
@@ -506,7 +512,7 @@ def list_analysis_runs(
 
 def analysis_counts(session: Session, user_id: str) -> dict[str, int]:
     total = (
-        session.scalar(select(func.count()).select_from(AnalysisRun).where(AnalysisRun.user_id == user_id))
+        session.scalar(select(func.count()).select_from(AnalysisRun).where(active_owner(user_id)))
         or 0
     )
     completed = (
@@ -514,7 +520,7 @@ def analysis_counts(session: Session, user_id: str) -> dict[str, int]:
             select(func.count())
             .select_from(AnalysisRun)
             .where(
-                AnalysisRun.user_id == user_id,
+                active_owner(user_id),
                 AnalysisRun.status == "completed",
             )
         )
@@ -525,7 +531,7 @@ def analysis_counts(session: Session, user_id: str) -> dict[str, int]:
             select(func.count())
             .select_from(AnalysisRun)
             .where(
-                AnalysisRun.user_id == user_id,
+                active_owner(user_id),
                 AnalysisRun.status == "failed",
             )
         )
@@ -537,7 +543,7 @@ def analysis_counts(session: Session, user_id: str) -> dict[str, int]:
 def average_completed_score(session: Session, user_id: str) -> float:
     value = session.scalar(
         select(func.avg(AnalysisRun.overall_score)).where(
-            AnalysisRun.user_id == user_id,
+            active_owner(user_id),
             AnalysisRun.status == "completed",
         )
     )
@@ -547,7 +553,7 @@ def average_completed_score(session: Session, user_id: str) -> float:
 def provider_usage(session: Session, user_id: str) -> list[dict]:
     rows = session.execute(
         select(AnalysisRun.provider, func.count())
-        .where(AnalysisRun.user_id == user_id)
+        .where(active_owner(user_id))
         .group_by(AnalysisRun.provider)
         .order_by(func.count().desc())
     )
@@ -560,7 +566,8 @@ def common_skill_gaps(session: Session, user_id: str, limit: int = 8) -> list[di
             func.min(SkillGap.display_skill),
             func.count(SkillGap.id).label("gap_count"),
         )
-        .where(SkillGap.user_id == user_id)
+        .join(AnalysisRun, AnalysisRun.id == SkillGap.analysis_run_id)
+        .where(SkillGap.user_id == user_id, active_owner(user_id))
         .group_by(SkillGap.normalized_skill)
         .order_by(func.count(SkillGap.id).desc(), func.min(SkillGap.display_skill).asc())
         .limit(limit)

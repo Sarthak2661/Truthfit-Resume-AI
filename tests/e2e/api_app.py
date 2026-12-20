@@ -11,6 +11,9 @@ DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
 DATABASE_PATH.unlink(missing_ok=True)
 
 os.environ["TRUTHFIT_ENV"] = "test"
+# Browser workflows share one fixture identity. Dedicated tests exercise production limits.
+os.environ.setdefault("TRUTHFIT_ANALYSIS_RATE_LIMIT_REQUESTS", "60")
+os.environ.setdefault("TRUTHFIT_RATE_LIMIT_REQUESTS", "600")
 os.environ["TRUTHFIT_RETENTION_ENCRYPTION_KEY"] = base64.urlsafe_b64encode(os.urandom(32)).decode()
 os.environ["TRUTHFIT_ANALYSIS_QUEUE"] = "background"
 os.environ["TRUTHFIT_RATE_LIMIT_BACKEND"] = "memory"

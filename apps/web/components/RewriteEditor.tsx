@@ -150,7 +150,7 @@ export function RewriteEditor({id,label,refresh}:{id:string;label:string;refresh
     {unchanged && current?.state==="Awaiting approval" && <button className="button" onClick={()=>action("approve")}>Approve this exact version</button>}
     {unchanged && current?.state==="Approved" && <a className="button secondary" href={"/builder/"+id+"/"+version}>Open full-page builder</a>}
     {unchanged && current?.state==="Approved" &&
-      <ResumeBuilder settings={current.layout} key={version} endpoint={path+"/versions/"+version+"/build/"} version={version}
+      <ResumeBuilder changed={refresh} settings={current.layout} key={version} endpoint={path+"/versions/"+version+"/build/"} version={version}
         master={h.base} label={label} facts={current.facts??{}}/>}
   </fieldset>;
 }

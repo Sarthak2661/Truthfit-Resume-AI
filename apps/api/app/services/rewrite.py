@@ -68,6 +68,14 @@ def deterministic(text, sources):
         issues.append("Missing limitation or qualification")
     if set(NUMBER.findall(text)) - set(NUMBER.findall(original)):
         issues.append("Unverified number or date")
+    # Vocabulary alone cannot distinguish swapped quantities or tool responsibilities.
+    if text != original and len(NUMBER.findall(original)) > 1:
+        pairs = r"\d+(?:[.,]\d+)*%?\s+\w+"
+        if sorted(re.findall(pairs, text.casefold())) != sorted(re.findall(pairs, original.casefold())):
+            issues.append("Check numeric values against their original units")
+    if len(terms(original, TERMS)) > 1 and words(original) == words(text):
+        if TOKEN.findall(original.casefold()) != TOKEN.findall(text.casefold()):
+            issues.append("Check the relationship between tools and actions")
     if set(terms(text, TERMS)) - set(terms(original, TERMS)):
         issues.append("Unverified technology: use only tools named in the cited evidence")
     allowed = words(original) | SAFE

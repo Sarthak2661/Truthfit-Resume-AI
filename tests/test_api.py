@@ -1006,6 +1006,8 @@ def test_interview_consent_and_profile_isolation(tmp_path, monkeypatch):
 
 
 def test_rewrite_integrity_and_export(tmp_path, monkeypatch):
+    # This test exercises all rewrite modes and validation errors in one window.
+    monkeypatch.setenv("TRUTHFIT_ANALYSIS_RATE_LIMIT_REQUESTS", "30")
     import json
     from apps.api.app.services import analysis_service, rewrite
 
@@ -1139,3 +1141,86 @@ def test_portal_action_sentence_redaction():
     assert redact_personal_details("Built SQL reports.") == "Built SQL reports."
     assert "Jane DOE" not in redact_personal_details("Jane DOE")
     assert "user@example.com" not in redact_personal_details("Built SQL reports. user@example.com")
+
+
+def test_history_ownership_restoration_and_cleanup(tmp_path, monkeypatch):
+    import base64
+    import os
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import select
+    from apps.api.app.db import history
+    from apps.api.app.db.database import session_scope
+    from apps.api.app.db.models import AnalysisRun, HISTORY_TABLES
+    from apps.api.app.services import analysis_service
+    from apps.api.app.services.privacy_service import cleanup_expired_data
+
+    monkeypatch.setenv("TRUTHFIT_RETENTION_ENCRYPTION_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
+    monkeypatch.setenv("TRUTHFIT_CLEANUP_ENABLED", "true")
+    monkeypatch.setattr(analysis_service, "generate_resume_analysis", lambda **_: sample_analysis())
+    api = client(tmp_path)
+    payload = dict(create_application=True, resume_text="Projects\nBuilt SQL reports.", company="History",
+                   job_title="Engineer", job_description="SQL and Python required.", analysis_consent=True)
+    rid = api.post("/analysis/run", json=payload).json()["run_id"]
+    path = "/applications/"+rid
+    first = path+"/versions/0"
+    assert api.get(path+"/history").json()["versions"][0]["state"] == "Original"
+    assert api.post(first+"/evidence", json={"q": "SQL"}).json()[0]["code"] == "E001"
+    assert api.post(path, json={"text": "Created Python reports.", "version": 0}).is_success
+    assert "Python" in api.get(first+"/compare?other=1").text
+    assert api.post(first+"/restore", json={"latest": 0}).status_code == 409
+    assert api.post(first+"/restore", json={"latest": 1}).json()["version"] == 2
+    data = api.get(path).json()
+    assert data["versions"][1]["text"] == data["base"]
+    assert api.post(path+"/versions/2/submit", json={"digest": "a"*64}).status_code == 409
+    assert api.post(first+"/submit", json={"digest": "a"*64}).is_success
+    assert api.post(first+"/submit", json={"digest": "a"*64}).is_success
+    assert api.put(first+"/label",json={"label":"Final application"}).is_success
+    timeline = api.get(path+"/history").json()
+    assert timeline["versions"][0]["label"] == "Final application"
+    assert len(timeline["submissions"]) == 1
+    assert timeline["submissions"][0]["created_at"].endswith("+00:00")
+    assert all(row["saved"].endswith("+00:00") for row in timeline["versions"])
+    assert api.get("/tracker").json()["jobs"][0]["submitted_version"] == 0
+    entry = dict(kind="interview", text="Private STAR example")
+    item = api.post(first+"/journal", json=entry).json()["id"]
+    url = path+"/journal/"+item
+    with session_scope() as session:
+        assert entry["text"] not in session.scalar(select(history.answers.c.ciphertext))
+    assert api.get(url).json()["text"] == entry["text"]
+    api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
+    for endpoint in (path+"/history", first+"/compare?other=1", url):
+        assert api.get(endpoint).status_code == 404
+    assert api.delete(url).status_code == 404
+    assert api.post(first+"/journal", json=entry).status_code == 404
+    assert api.post(first+"/restore", json={"latest": 2}).status_code == 404
+    assert api.post(first+"/submit", json={"digest": "a"*64}).status_code == 404
+    api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_A
+    assert api.delete(url).is_success
+    assert api.get(url).status_code == 404
+    assert api.post(first+"/journal", json={**entry, "kind": "answers"}).is_success
+    with session_scope() as session:
+        session.get(AnalysisRun, rid).expires_at = datetime.now(timezone.utc)-timedelta(seconds=1)
+    assert api.get(path+"/history").status_code == 404
+    assert api.get("/analysis/"+rid).status_code == 404
+    assert not api.get("/tracker").json()["jobs"]
+    assert cleanup_expired_data()["analyses"] == 1
+    with session_scope() as session:
+        for table in HISTORY_TABLES:
+            assert not session.scalar(select(table.c.id))
+
+
+def test_production_requires_verification(monkeypatch):
+    import pytest
+    from apps.api.app.readiness import require_production_controls
+
+    monkeypatch.setenv("TRUTHFIT_ENV", "production")
+    monkeypatch.delenv("TRUTHFIT_HOSTED_VERIFIED", raising=False)
+    with pytest.raises(RuntimeError, match="Hosted checks"):
+        require_production_controls()
+
+
+def test_rewrite_shares_the_expensive_request_limit(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRUTHFIT_ANALYSIS_RATE_LIMIT_REQUESTS", "1")
+    api = client(tmp_path)
+    assert api.post("/applications/missing/rewrite", json={}).status_code == 422
+    assert api.post("/applications/missing/rewrite", json={}).status_code == 429

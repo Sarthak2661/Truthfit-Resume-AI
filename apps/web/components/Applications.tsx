@@ -1,6 +1,7 @@
 "use client";
 
 import { ApplicationAssistant } from "./ApplicationAssistant";
+import { VersionHistory } from "./VersionHistory";
 import { RewriteEditor } from "./RewriteEditor";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -13,8 +14,11 @@ export function Applications() {
   const [data,setData] = useState<{rows:Row[]; recurring:Record<string,number>}>();
   const [error,setError] = useState("");
   const [chosen,setChosen] = useState<string[]>([]);
+  const [history,setHistory]=useState("");
   const [assistant,setAssistant] = useState("");
   const [active,setActive] = useState("");
+  const [epoch,bump]=useState(0);
+  function changed(){bump(n=>n+1);void load();}
   async function load() {
     try {
       const response = await authenticatedFetch("/applications",{cache:"no-store"});
@@ -22,7 +26,10 @@ export function Applications() {
       setData(await response.json()); setError("");
     } catch { setError("Could not refresh applications."); }
   }
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    setHistory(new URLSearchParams(window.location.search).get("history")??"");
+    void load();
+  }, []);
   return <section className="section card">
     <div className="page-heading-row"><h2>Compare applications</h2>
       <button className="button secondary" onClick={load}>Refresh</button></div>
@@ -41,15 +48,19 @@ export function Applications() {
         <td>{r.status}</td><td><button className="button secondary" disabled={r.score===null}
           onClick={()=>setActive(active===r.id?"":r.id)}>{r.state}{r.version?" v"+r.version:""} · Rewrite / edit</button>
           <button className="button secondary" disabled={r.score===null} aria-expanded={assistant===r.id}
-            onClick={()=>setAssistant(assistant===r.id?"":r.id)}>Application assistant</button></td>
+            onClick={()=>setAssistant(assistant===r.id?"":r.id)}>Application assistant</button>
+          <button className="button secondary" disabled={r.score===null} aria-expanded={history===r.id}
+            onClick={()=>setHistory(history===r.id?"":r.id)}>Version history</button></td>
       </tr>)}</tbody></table></div>
       <div style={{display:"flex",gap:16,overflowX:"auto"}}>{data.rows.filter(r=>chosen.includes(r.id)).map(r=>
         <article className="card" key={r.id} style={{minWidth:260,flex:1}}><h3>{r.company} · {r.role}</h3>
           {(["mandatory","preferred","supported","gaps"] as const).map(k=><div key={k}><strong style={{textTransform:"capitalize"}}>{k}</strong>
             <p>{r[k].join(" · ") || "None detected"}</p></div>)}</article>)}</div>
+      {data.rows.filter(r=>r.id===history).map(r=>
+        <VersionHistory epoch={epoch} key={r.id} id={r.id} label={r.company+" · "+r.role} refresh={load}/>)}
       {data.rows.filter(r=>r.id===assistant).map(r=>
-        <ApplicationAssistant key={r.id} id={r.id} company={r.company} role={r.role} close={()=>setAssistant("")}/>)}
-      {data.rows.filter(r=>r.id===active).map(r=><RewriteEditor key={r.id} id={r.id} label={r.company+" · "+r.role} refresh={load}/>)}
+        <ApplicationAssistant changed={changed} latest={r.version} key={r.id} id={r.id} company={r.company} role={r.role} close={()=>setAssistant("")}/>)}
+      {data.rows.filter(r=>r.id===active).map(r=><RewriteEditor key={r.id} id={r.id} label={r.company+" · "+r.role} refresh={changed}/>)}
     </>}
   </section>;
 }

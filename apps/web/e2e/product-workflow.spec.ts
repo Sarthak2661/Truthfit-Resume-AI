@@ -137,6 +137,16 @@ test("only an approved rewrite can be downloaded", async ({page,request}) => {
   await expect(page.getByText(/^1\s*Source-backed$/)).toBeVisible();
   await expect(page.getByLabel("Application resume")).toHaveValue(/Developed Python reports/);
   await expect(page.getByText("Download approved TXT")).toHaveCount(0);
+  await row.getByText("Version history").click();
+  const history=page.getByRole("group",{name:/Version history/});
+  await history.getByText("Compare versions").click();
+  await expect(history.getByLabel("Version differences")).toContainText("+Developed Python reports.");
+  await history.getByText("Reject suggestion").click();
+  await expect(history.getByText(/E001 .* rejected/)).toBeVisible();
+  await page.getByText("Approve this exact version").click();
+  await expect(page.getByText(/Resolve rejected suggestions/)).toBeVisible();
+  await history.getByText("Accept suggestion").click();
+  await expect(history.getByText(/E001 .* accepted/)).toBeVisible();
   await page.getByText("Approve this exact version").click();
   const builder=page.getByRole("region",{name:"Resume builder"});
   await expect(builder.getByRole("img",{name:"Resume preview page 1"})).toBeVisible();
@@ -170,6 +180,22 @@ test("only an approved rewrite can be downloaded", async ({page,request}) => {
   const pending = page.waitForEvent("download");
   await page.getByText("Download approved TXT").click();
   expect((await pending).suggestedFilename()).toBe("resume-v1.txt");
+  await expect(builder.getByText(/TXT body text check passed/)).toBeVisible();
+  await history.getByLabel("Version name").fill("Final application");
+  await history.getByText("Save name").click();
+  await expect(history.getByText(/· Final application/)).toBeVisible();
+  await expect(history.getByRole("row").filter({hasText:"Final application"}).getByRole("cell",{name:"5",exact:true})).toBeVisible();
+  await history.getByText("Record the submitted resume").click();
+  await history.getByLabel("Submitted download").selectOption({index:1});
+  await history.getByText("Record submission",{exact:true}).click();
+  await expect(history.getByText(/Submission recorded/)).toBeVisible();
+  await history.getByText("Saved answers and interview preparation").click();
+  await history.getByLabel("Interview notes").fill("Review SQL validation.");
+  await history.getByText("Save interview notes").click();
+  await history.getByText(/Open interview/).click();
+  await expect(history.getByText("Review SQL validation.",{exact:true})).toBeVisible();
+  await history.getByText("Restore as new version").click();
+  await expect(history.getByText(/Restored as a new version/)).toBeVisible();
   await page.getByLabel("Application resume").fill("Invented claim");
   await expect(page.getByText("Download approved TXT")).toHaveCount(0);
   await page.goto(href!);
@@ -324,9 +350,17 @@ test("portal assistant reads screenshots locally and keeps declarations manual",
   }
   await star.getByText("Generate answer").click();
   await expect(star.locator("pre")).toContainText("Result: Reduced manual checks.");
+  expect(leaked).toEqual([]);
+  await panel.getByText("Save answers for this application").click();
+  await panel.getByText("Save encrypted answers").click();
+  await expect(panel.getByText(/Answers saved/)).toBeVisible();
   await panel.getByText("Close and clear").click();
   await expect(panel).toHaveCount(0);
-  expect(leaked).toEqual([]);
+  await page.getByRole("row").filter({hasText:"Portal Example"}).getByText("Version history").click();
+  await page.getByText("Saved answers and interview preparation").click();
+  await page.getByText(/Open answers/).click();
+  await expect(page.locator(".version-log pre").filter({hasText:"I enjoy reporting."})).toBeVisible();
+  await expect(page.locator(".version-log")).not.toContainText("PrivateSalary");
 });
 
 

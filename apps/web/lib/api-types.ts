@@ -63,6 +63,9 @@ export type TrackerItem = {
   job_link: string;
   match_score: number;
   tracker_status: string;
+  has_history?: boolean;
+  submitted_version?: number | null;
+  submitted_format?: string;
   notes: string;
   priority: string;
   applied_at: string;

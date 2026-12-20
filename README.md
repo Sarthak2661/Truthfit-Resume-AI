@@ -49,7 +49,7 @@ In **Analyze**, reuse one master resume for multiple postings. Completed reviews
 - Completed applications rank by supported skills divided by supported plus missing skills, with estimated match as the tie-breaker. A supported skill needs an evidence annotation and a text match in both documents. Scores are internal estimates, not employer ATS scores or hiring probabilities.
 - Choose **Rewrite / edit** to review the snapshot, generate a rewrite or save a manual draft. Each version belongs to that application. Tracker status remains independent. Versions expire with their analysis.
 
-Apply Alembic migration `0008_applications` before starting the API and workers. The comparison includes new reviews created with `create_application: true` by the Next.js app. Earlier reviews remain in history. Automatic rewriting and document export are separate follow-up work.
+Apply Alembic migrations through `0009_history` before starting the API and workers. The comparison includes new reviews created with `create_application: true` by the Next.js app. Earlier reviews remain in history. Use the version history to compare later drafts and approved exports.
 
 ### Phase 4 - Research before tailoring
 
@@ -123,12 +123,56 @@ Open **Dashboard > Compare applications > Application assistant** on a completed
 **Drafts and exports**
 
 - **Keep drafts and close** retains answers in tab memory per application and signed-in workspace. **Close and clear**, a reload or sign-out discards them. Closing preferences clears their inputs. Save an optional encrypted preferences file with a separate passphrase of at least 12 characters to reuse personal details. Preferences never autofill declarations.
-- Track ready answers, collapse completed cards, copy individual responses or download a plain-text question and answer sheet. Bulk output includes ready answers only. Manual fields require explicit inclusion. Citations stay out of copied text. Clipboard and text files can retain personal data.
+- Track ready answers, collapse completed cards, copy individual responses or download a plain-text question and answer sheet. Bulk output includes ready answers only. Manual fields require explicit inclusion. Citations stay out of copied text. Clipboard and text files can retain personal data. **Save encrypted answers** is a separate opt-in action that saves the included questions and responses to the selected application version.
 - The authenticated GET and POST routes at `/applications/{run_id}/answer-sources` check application ownership and expiry. GET returns the owner's selected sources. POST requires explicit confirmation and a matching saved profile. Evidence IDs refer to the loaded set.
 
 **Limits** — Matching, drafting and consistency checks use local rules and source text. They can miss paraphrases, complex contradictions, unrelated uses of a keyword and unusual portal formats. Matching an evidence line cannot prove it is true. Review the final wording and the employer's application rules. No form is submitted automatically.
 
 See the [company application question guide](docs/application-questions.md) for examples and employer sources.
+
+### Phase 9 - Resume version history
+
+Open **Dashboard > Compare applications > Version history** or follow the resume link on a tracker card. History is scoped to a posting. **Original** is the redacted resume snapshot used for that analysis. Existing numbers stay stable, starting with v1 for the first saved change. The displayed score estimates fit at analysis time. It is never presented as a new score for an edited resume.
+
+- Give any version a descriptive name, such as **Recruiter revision**. The name is optional and leaves the saved text and version number intact.
+- Compare two snapshots in highlighted **Before** and **After** columns, search their evidence and review individual proposed changes. Rejecting a suggestion blocks approval of that version. Accept it after review or create a new rewrite. Approval accepts remaining verified suggestions.
+- Restore a snapshot by appending a new version. Restored approved content requires approval again. Other restored text becomes a manual draft. The original history stays intact.
+- An approved structured document drives DOCX, PDF, TXT, Markdown and JSON Resume. The server re-parses body text and blocks extraction mismatches. The browser adds any private header and fingerprints the finished bytes. A recorded download means the browser started a download, without confirming that a disk write finished.
+- **Record the submitted resume** links a download or the fingerprint of a locally selected file to a version and tracker entry. No file is uploaded and no employer is contacted. This records a user declaration. A tracker status change alone cannot identify the submitted file. Select it again to compare fingerprints, especially after external edits.
+- The history panel refreshes after edits, downloads and answer saves. All history timestamps include a UTC offset and display in local time. Recording the same file fingerprint against the same version again leaves a single submission record.
+- Save encrypted answer sheets from **Application assistant** and encrypted interview notes under **Saved answers and interview preparation**. Open or delete individual entries there. Analysis expiry and account deletion also cover these records.
+
+### Phase 10 - PostgreSQL and production controls
+
+**Hosted verification pending. Use synthetic data until the [deployment checklist](docs/hosted-verification.md) is complete.** Production API startup requires an explicit operator acknowledgment and validates PostgreSQL configuration, Supabase settings, shared Redis rate limits, RQ and the encryption key.
+
+Alembic revision `0009_history` backfills prior JSON history into relational version records and adds PostgreSQL full-text search on version evidence. Each version stores one structured document. Text and export views are derived from its sections. Redacted documents and searchable evidence remain readable to the trusted database role. Original retention, personal journal entries and production queue payloads use application-level encryption. Deployment still requires protected database storage, backups and transport.
+
+```mermaid
+erDiagram
+    USERS ||--o{ RESUMES : owns
+    USERS ||--o{ JOBS : tracks
+    RESUMES ||--o{ ANALYSIS_RUNS : supports
+    JOBS ||--o{ ANALYSIS_RUNS : evaluated
+    JOBS ||--o{ JOB_RESEARCH : informs
+    ANALYSIS_RUNS ||--o{ RESUME_VERSIONS : generates
+    RESUME_VERSIONS ||--o{ VERSION_EVIDENCE : snapshots
+    RESUME_VERSIONS ||--o{ CLAIMS : contains
+    CLAIMS ||--o{ CLAIM_EVIDENCE : cites
+    VERSION_EVIDENCE ||--o{ CLAIM_EVIDENCE : supports
+    JOBS ||--o{ APPLICATION_ANSWERS : receives
+    RESUME_VERSIONS ||--o{ APPLICATION_ANSWERS : groups
+    RESUME_VERSIONS ||--o{ RESUME_EXPORTS : produces
+    RESUME_VERSIONS ||--o{ RESUME_SUBMISSIONS : identifies
+```
+
+The comparison dashboard retrieves the latest version for each application in the listing query. Separate FastAPI modules handle history, rewriting, submissions and encrypted journals. The migration includes its own schema and parsing rules so future changes to the editor cannot change how old snapshots are imported.
+
+#### Unsupported-claim rate
+
+**0 of 34 unsupported proposals reached approval review (0%). All 16 supported controls passed.** Run `python -m scripts.evaluate_claims` to reproduce the [50 labeled cases](evaluations/v1/rewrite-claims.json). The numerator counts labeled unsupported proposals that pass verification. The denominator is all labeled unsupported proposals. Challenges include JD-only AWS experience, changed dates, invented metrics, lost caveats, swapped quantities and reassigned tools.
+
+This offline regression test supplies fixed proposed edits and simulates a permissive reviewer. It measures the deterministic filter on known cases used during development. It does not estimate how often a live model invents claims, guarantee factual accuracy or measure hiring outcomes.
 
 ## Current Product Status
 

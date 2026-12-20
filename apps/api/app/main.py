@@ -26,6 +26,8 @@ from source.services.observability import log_event, log_warning, new_request_id
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from apps.api.app.readiness import require_production_controls
+    require_production_controls()
     initialize_database()
     yield
 
@@ -48,6 +50,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Export-Id"],
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=trusted_hosts())
     app.add_middleware(RequestTimeoutMiddleware)

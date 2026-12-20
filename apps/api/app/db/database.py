@@ -61,7 +61,19 @@ def session_scope() -> Generator[Session]:
 
 
 def init_db() -> None:
-    Base.metadata.create_all(bind=get_engine())
+    engine = get_engine()
+    Base.metadata.create_all(bind=engine)
+    if engine.dialect.name == "sqlite":
+        # Local development databases created by create_all have no Alembic history.
+        from sqlalchemy import select
+        from apps.api.app.db import history
+        from apps.api.app.db.models import AnalysisRun
+        with session_scope() as session:
+            missing = ~select(history.versions.c.id).where(
+                history.versions.c.run_id == AnalysisRun.id).exists()
+            for run in session.scalars(select(AnalysisRun).where(
+                    AnalysisRun.posting_key.is_not(None), AnalysisRun.status == "completed", missing)):
+                history.initialize(session, run)
 
 
 def initialize_database() -> None:

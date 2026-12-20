@@ -1658,3 +1658,14 @@ html[data-theme="dark"] .success {
 .answer-card h4 { margin: 0; font-size: 1.1rem; }
 .answer-card pre { margin: 0; background: var(--panel); padding: 1rem; border-radius: .75rem; }
 .answer-source { display: block; margin: .65rem 0; }
+
+.version-log { margin: 1.5rem 0; min-width: 0; overflow-wrap: anywhere; }
+.version-log pre { background: var(--panel-soft); padding: 1rem; max-height: 24rem; overflow: auto; }
+.version-log details { padding: .8rem 0; border-top: 1px solid var(--line); }
+.version-log summary { font-weight: 600; cursor: pointer; margin-bottom: .75rem; }
+.version-log label { display: grid; gap: .5rem; margin: .6rem 0; }
+
+.history-diff { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:1rem; }
+.history-diff ins, .history-diff del { display:block; padding:.5rem; overflow-wrap:anywhere; }
+.history-diff ins { background:rgba(25,170,110,.15); text-decoration:none; }
+.history-diff del { background:rgba(220,75,70,.14); }

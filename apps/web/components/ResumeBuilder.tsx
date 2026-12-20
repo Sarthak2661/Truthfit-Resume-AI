@@ -16,7 +16,8 @@ type Preview={
 };
 const modes=["Original","Rewritten","Compare changes"];
 
-export function ResumeBuilder({endpoint,version,master,label,facts,settings}:{
+export function ResumeBuilder({endpoint,version,master,label,facts,settings,changed}:{
+  changed?:()=>void;
   settings?:Settings;
   endpoint:string;version:number;master:string;label:string;facts:Record<string,{text:string;source:string}>;
 }){
@@ -78,8 +79,19 @@ export function ResumeBuilder({endpoint,version,master,label,facts,settings}:{
       }
       const link=document.createElement("a");
       const file=await r.blob();
-      link.href=URL.createObjectURL(privateHeader?await personalize(file,fmt,contact):file);link.download="resume-v"+version+"."+fmt;link.click();
+      const finished=privateHeader?await personalize(file,fmt,contact):file;
+      link.href=URL.createObjectURL(finished);link.download="resume-v"+version+"."+fmt;link.click();
       setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+      const exportId=r.headers.get("X-Export-Id");
+      try{
+        if(!exportId)throw Error();
+        const bytes=await crypto.subtle.digest("SHA-256",await finished.arrayBuffer());
+        const digest=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+        const receipt=await authenticatedFetch(endpoint.replace(/build\/$/,"downloads/")+exportId,{
+          method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({digest})});
+        if(!receipt.ok)throw Error();
+        changed?.();
+      }catch{setNotice("Download started. Could not record its fingerprint. Select the finished file in version history.");return;}
       setNotice(fmt.toUpperCase()+" body text check passed."+(privateHeader?" Contact details were added locally after verification.":""));
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }

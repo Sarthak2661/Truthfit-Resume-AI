@@ -25,7 +25,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
   const headers = new Headers(init?.headers);
   headers.set("authorization", `Bearer ${accessToken}`);
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await fetch(`${process.env.TRUTHFIT_INTERNAL_API_URL || API_URL}${path}`, {
     ...init,
     headers,
     cache: "no-store",

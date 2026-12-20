@@ -153,7 +153,7 @@ def _looks_like_name(line: str) -> bool:
         return False
     # Short action sentences in confirmed portal notes can resemble names.
     if re.fullmatch(r"(?:Built|Created|Implemented|Developed|Tested|Validated|Deployed) "
-                    r"[A-Z][A-Z0-9+#]+ [a-z]+(?: [a-z]+)*[.!]", line):
+                    r"(?:[A-Z][A-Z0-9+#]+|Python|Java|JavaScript|PostgreSQL|Airflow) [a-z]+(?: [a-z]+)*[.!]", line):
         return False
     if any(char.isdigit() for char in line):
         return False

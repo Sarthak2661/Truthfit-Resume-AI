@@ -15,6 +15,12 @@ def enqueue_analysis(
 
         safe_payload = dict(payload)
         safe_payload["api_key"] = ""
+        from apps.api.app.config import runtime_environment
+        if runtime_environment() == "production":
+            import json
+            from source.services.privacy_storage import encrypt_retained_text
+            encrypted, nonce = encrypt_retained_text(json.dumps([run_id, safe_payload]))
+            safe_payload = {"encrypted": encrypted, "nonce": nonce}
         queue = Queue("truthfit-analysis", connection=Redis.from_url(redis_url()))
         queue.enqueue(
             "apps.api.app.tasks.process_analysis_task",
@@ -22,7 +28,9 @@ def enqueue_analysis(
             safe_payload,
             request_id,
             job_timeout=240,
-            result_ttl=3600,
+            result_ttl=0,
+            failure_ttl=600,
+            ttl=600,
         )
         return
 

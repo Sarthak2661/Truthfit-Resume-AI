@@ -70,6 +70,7 @@ export function TrackerBoard({ initialJobs }: { initialJobs: TrackerItem[] }) {
                       <div><span className="section-label">{job.company}</span><h3>{job.role}</h3><p className="muted">{job.location || "Location not specified"}</p></div>
                       <span className={`priority-dot priority-${job.priority.toLowerCase()}`} title={`${job.priority} priority`} />
                     </div>
+                    {job.submitted_version!=null&&<p>Submitted resume · {job.submitted_version===0?"Original":"v"+job.submitted_version} · {job.submitted_format}</p>}
                     <div className="job-card-meta"><span className="pill">{job.match_score}/100 match</span>{job.follow_up_date ? <span className="status warn">Follow up {formatDate(job.follow_up_date)}</span> : null}</div>
                     <label className="field compact-field"><span>Status</span><select className="select" value={job.tracker_status} onChange={(event) => updateJob(job, { tracker_status: event.target.value })}>{statuses.map((item) => <option key={item}>{item}</option>)}</select></label>
                     <details className="job-card-details">
@@ -82,7 +83,9 @@ export function TrackerBoard({ initialJobs }: { initialJobs: TrackerItem[] }) {
                         {job.top_fixes[0] ? <div><span className="section-label">Next resume fix</span><p className="muted">{job.top_fixes[0]}</p></div> : null}
                       </div>
                     </details>
-                    <div className="job-card-actions"><Link className="button secondary" href={job.analysis_url}>Open analysis</Link>{job.job_link ? <a className="text-link" href={job.job_link} target="_blank" rel="noreferrer">Job post</a> : null}</div>
+                    <div className="job-card-actions"><Link className="button secondary" href={job.analysis_url}>Open analysis</Link>
+                      {job.has_history&&<Link className="text-link" href={"/dashboard?history="+job.run_id}>
+                        {job.submitted_version==null?"Link submitted resume":"Resume history"}</Link>}{job.job_link ? <a className="text-link" href={job.job_link} target="_blank" rel="noreferrer">Job post</a> : null}</div>
                   </article>
                 ))}
                 {!columnJobs.length ? <div className="kanban-empty"><span>No {column.toLowerCase()} roles</span></div> : null}

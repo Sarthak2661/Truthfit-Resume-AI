@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { createContext, useContext, useEffect, useState } from "react";
 import { authenticatedFetch } from "../lib/authenticated-fetch";
@@ -36,7 +37,8 @@ const Context = createContext<Master | null>(null);
 export function useMaster() { return useContext(Context)!; }
 
 export function MasterSession({ children }: { children: React.ReactNode }) {
-  const [owner, setOwner] = useState("");
+  const local=usePathname()==="/local";
+  const [owner, setOwner] = useState<string | null>(null);
   useEffect(() => {
     if (e2eAuthBypassEnabled()) { setOwner("test"); return; }
     const { data } = createClient().auth.onAuthStateChange((_: AuthChangeEvent, session: Session | null) => {
@@ -44,7 +46,9 @@ export function MasterSession({ children }: { children: React.ReactNode }) {
     });
     return () => data.subscription.unsubscribe();
   }, []);
-  return <Workspace key={owner} owner={owner}>{children}</Workspace>;
+  if(local && owner===null)return <p>Opening private workspace...</p>;
+  if(local)return <div key={"local-"+owner}>{children}</div>;
+  return <Workspace key={owner} owner={owner??""}>{children}</Workspace>;
 }
 
 function Workspace({ owner, children }: { owner: string; children: React.ReactNode }) {

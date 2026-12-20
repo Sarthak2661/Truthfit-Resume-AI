@@ -137,11 +137,47 @@ test("only an approved rewrite can be downloaded", async ({page,request}) => {
   await expect(page.getByLabel("Application resume")).toHaveValue(/Developed Python reports/);
   await expect(page.getByText("Download approved TXT")).toHaveCount(0);
   await page.getByText("Approve this exact version").click();
+  const builder=page.getByRole("region",{name:"Resume builder"});
+  await expect(builder.getByRole("img",{name:"Resume preview page 1"})).toBeVisible();
+  await builder.getByLabel("Template").selectOption("Data engineer");
+  await builder.getByLabel("Page limit").selectOption("2");
+  await builder.getByRole("combobox",{name:"Font",exact:true}).selectOption("Times New Roman");
+  await builder.getByText("Compare changes").click();
+  await expect(builder.getByLabel("Changes against master")).toContainText("+Developed Python reports.");
+  const leaks:string[]=[];
+  page.on("request",req=>{
+    if((req.url()+(req.postData()||"")).includes("private-header"))leaks.push(req.url());
+  });
+  await builder.getByLabel(/Add private contact/).check();
+  await builder.getByLabel("Full name").fill("Sample Person");
+  await builder.getByLabel("Email address").fill("private-header@example.com");
+  await builder.getByText("Save layout").click();
+  await expect(builder.getByText(/Layout saved/)).toBeVisible();
+  const href=await page.getByText("Open full-page builder").getAttribute("href");
+  for(const [button,extension] of [["DOCX","docx"],["PDF","pdf"],["Markdown","md"],["JSON","json"]]){
+    const download=page.waitForEvent("download");
+    await builder.getByText("Download "+button,{exact:true}).click();
+    const file=await download;
+    expect(file.suggestedFilename()).toBe("resume-v1."+extension);
+    const bytes=fs.readFileSync(await file.path());
+    if(extension==="json")expect(JSON.parse(bytes.toString()).basics.email).toBe("private-header@example.com");
+    if(extension==="docx"){
+      const {unzipSync,strFromU8}=await import("fflate");
+      expect(strFromU8(unzipSync(bytes)["word/document.xml"])).toContain("private-header@example.com");
+    }
+  }
   const pending = page.waitForEvent("download");
   await page.getByText("Download approved TXT").click();
   expect((await pending).suggestedFilename()).toBe("resume-v1.txt");
   await page.getByLabel("Application resume").fill("Invented claim");
   await expect(page.getByText("Download approved TXT")).toHaveCount(0);
+  await page.goto(href!);
+  await expect(builder.getByLabel("Template")).toHaveValue("Data engineer");
+  await expect(builder.getByLabel(/Add private contact/)).not.toBeChecked();
+  await builder.getByText("Section order").click();
+  await builder.getByText("Reset template order").click();
+  await expect(builder.getByText("Download PDF")).toBeEnabled();
+  expect(leaks).toEqual([]);
 });
 
 test("blocked rewrite fits phones and remembers skipped prompts", async ({page,request}) => {
@@ -179,4 +215,50 @@ test("blocked rewrite fits phones and remembers skipped prompts", async ({page,r
   await expect(prompt).toHaveCount(0);
   await page.getByText("Revisit follow-ups").click();
   await expect(prompt).toBeVisible();
+});
+
+test("local bank, posting flags and evidence-only preparation stay on device", async ({page})=>{
+  const outbound:string[]=[];
+  page.on("request",r=>{if(r.url().startsWith(apiUrl)||r.postData()?.includes("Private example"))outbound.push(r.url());});
+  await page.goto("/local");
+  await page.getByLabel("Evidence, one fact per line").fill("Private example\nBuilt Python tests.\nBuilt Python tests.");
+  await page.getByText("Confirm local facts").click();
+  await expect(page.getByText("2 local facts")).toBeVisible();
+  await page.getByRole("textbox",{name:"Job description",exact:true}).fill("Junior developer, 8 years experience, on-site, no visa sponsorship. Talent pool.\nLocation: Dubai");
+  await page.getByLabel("Preferred city or country").fill("Pune");
+  await page.getByLabel("I need visa sponsorship").check();
+  await page.getByLabel("Remote only").check();
+  for(const warning of ["junior level","hiring now","eligibility","office attendance","preferred location is missing"]){
+    await expect(page.getByText(warning).first()).toBeVisible();
+  }
+  await page.getByText("Grounded cover letter").click();
+  await page.getByRole("checkbox",{name:/E002/}).check();
+  await expect(page.locator("pre").first()).toContainText("Built Python tests.");
+  await expect(page.locator("pre").first()).not.toContainText("Private example");
+  await page.getByText("STAR interview practice").click();
+  await expect(page.getByRole("combobox",{name:"Action",exact:true})).toHaveValue("");
+  await expect(page.getByText("Copy STAR story")).toBeDisabled();
+  await page.getByText("Suggest STAR matches").click();
+  await expect(page.getByRole("combobox",{name:"Action",exact:true})).toHaveValue("E002");
+  await page.getByRole("textbox",{name:"Job description",exact:true}).fill("Junior, 3-5 years. 6 years preferred. On-site optional. Visa sponsorship available.");
+  await expect(page.getByText("No matching warning signals",{exact:false})).toBeVisible();
+  const password=page.getByLabel("Backup passphrase");
+  await password.fill("sample-only-backup");
+  const saved=page.waitForEvent("download");
+  await page.getByText("Save encrypted backup").click();
+  const file=await (await saved).path();
+  expect(fs.readFileSync(file,"utf8")).not.toContain("Private example");
+  await page.getByText("Clear workspace").click();
+  const open=page.getByLabel(/Open TXT/);
+  const backup={name:"backup.json",mimeType:"application/json",buffer:fs.readFileSync(file)};
+  await password.fill("wrong-passphrase");
+  await open.setInputFiles(backup);
+  await expect(page.getByText(/Check your passphrase/)).toBeVisible();
+  await expect(page.getByText("0 local facts")).toBeVisible();
+  await password.fill("sample-only-backup");
+  await open.setInputFiles(backup);
+  await expect(page.getByText("2 local facts")).toBeVisible();
+  await page.getByText("Clear workspace").click();
+  await expect(page.getByText("0 local facts")).toBeVisible();
+  expect(outbound).toEqual([]);
 });

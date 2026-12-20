@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMaster, type ResumeParseResult } from "../../components/MasterSession";
 import { ProfileDetails } from "../../components/ProfileDetails";
+import { PostingChecks } from "../../components/PostingChecks";
 import { EvidenceInterview } from "../../components/EvidenceInterview";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -270,6 +271,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
       <form className="card form" ref={resumeFormRef} onSubmit={(event) => event.preventDefault()}>
         <span className="section-label">Resume</span>
         <h3>My resume</h3>
+        <Link href="/local">Use local-first mode before uploading</Link>
         <p className="muted">Reuse this resume across jobs. Session copies clear on reload or sign-out. Analysis history keeps redacted text separately.</p>
         {resume && <>
           {expires && <ProfileDetails revision={revision} key={expires} />}
@@ -380,6 +382,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
         <span className="section-label">Review setup</span>
         <h3>Run analysis</h3>
         <p>Each posting creates an application. Repeat postings reopen the existing review. <Link href="/dashboard">Compare applications</Link></p>
+        {job && <PostingChecks jd={job.text}/>}
         {!resumeText ? <div className="alert">Upload and parse a resume above first.</div> : null}
         {!job ? <div className="alert">Extract the job description above before running the review.</div> : null}
         {job ? (

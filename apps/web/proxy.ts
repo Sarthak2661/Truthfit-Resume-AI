@@ -10,6 +10,7 @@ const PUBLIC_PATHS = new Set([
   "/reset-password",
   "/auth/callback",
   "/privacy",
+  "/local",
   "/terms",
 ]);
 

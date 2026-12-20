@@ -7,19 +7,10 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from apps.api.app.services.role_pack import TERMS, style_only, terms
+from source.services.resume_headings import ALIASES
 from source.ai.providers import call_llm_with_retry
 
 Mode = Literal["Conservative", "Targeted", "ATS-focused", "Complete rewrite", "Custom"]
-HEADINGS = {
-    "Professional Summary": ["summary", "professional summary", "profile", "objective"],
-    "Technical Skills": ["technical skills", "skills", "technologies", "tools and technologies"],
-    "Work Experience": ["experience", "work experience", "employment", "professional experience", "employment history"],
-    "Relevant Projects": ["projects", "relevant projects", "personal projects", "academic projects"],
-    "Education": ["education", "qualifications"],
-    "Certifications": ["certifications", "certificates"],
-    "Achievements": ["achievements", "awards"],
-}
-ALIASES = {alias: section for section, aliases in HEADINGS.items() for alias in aliases}
 NUMBER = re.compile(r"[$€£₹]?\d+(?:[.,:/-]\d+)*(?:\s?(?:%|million|billion|thousand|[kmb]\b))?", re.I)
 TOKEN = re.compile(r"[\w]+(?:[.-]\w+)*(?:\+\+|#)?")
 SAFE = set("a an the to of for by and with in on from at using via into as is are was were".split())

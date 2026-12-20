@@ -88,11 +88,25 @@ The editor places the original snapshot beside the proposed version and stacks t
 
 The **Resume Integrity Report** counts claim lines, which can contain multiple assertions. Expand a line to compare its citations with the proposed text. Follow up on gaps, confirm only what you can support, or skip. Regenerate to check new answers. A clean report still needs human review. Strict checks can reject legitimate paraphrases and cannot guarantee accuracy.
 
-Only a specifically approved, verified version can be downloaded as TXT. Manual drafts and blocked versions have no approval or export path. Version snapshots, cited evidence and follow-up answers follow application retention. The original master remains unchanged. The current limit is 200 evidence items and 40,000 evidence characters.
+Only a specifically approved, verified version can be downloaded. Manual drafts and blocked versions have no approval or export path. Version snapshots, cited evidence and follow-up answers follow application retention. The original master remains unchanged. The current limit is 200 evidence items and 40,000 evidence characters.
 
 #### Checking rewrite quality
 
 Run `python -m scripts.check_live_rewrite` from the repository root to exercise the configured providers using synthetic Python and SQL experience. Each configured provider can incur generation and verification charges. The check looks for unsupported AWS or 40% claims and loss of the local-testing caveat. It prints the proposed wording for human review. Exit code 2 means no provider was configured. The automated browser suite uses a simulated provider and cannot measure live writing quality.
+
+### Phase 7 - Resume builder and downloads
+
+From **Dashboard > Compare applications > Rewrite / edit**, approve a verified version to open **Resume builder**. Choose Professional, Data engineer, Software developer, Data analyst, Fresher or graduate, or Experienced professional. Each preset sets typography, spacing, accent color and section priorities. Choose **Save layout** to keep these settings for the current approved version. **Open full-page builder** opens the same version at `/builder/[id]/[version]`. You can reorder sections, adjust font size, font and spacing, and set a one- or two-page maximum. The original view uses the redacted snapshot from this application. Compare changes shows a line diff against that snapshot.
+
+Approval freezes a structured section list. All downloads use those sections. PDF, DOCX and preview share an A4 layout plan. Word can reflow the file depending on installed fonts. If content does not fit, adjust the layout. No lines are cut to meet the limit. The plain text, Markdown and JSON Resume exports are independent of page limits. JSON includes a lossless `x-truthfit.sections` extension. The mapper recognizes explicit entries such as `Analyst | Example Ltd | 2020 - 2023` and labeled fields. Review the standard fields before importing elsewhere, especially for unconventional formats.
+
+Downloads are generated in memory and read back before delivery. A mismatch in the extracted words blocks the download. This checks text extraction only. Review the file before applying. The check cannot predict how an employer will parse or rank a resume.
+
+**Private contact header** lets you add a name, phone, email, city and portfolio link. The API reserves space and checks the approved body. The browser adds these fields to the preview, downloads and copied text. They are excluded from saved layouts and the server check. Clear the checkbox to discard them. Review inline redactions and contact line lengths before sending. Use DOCX if the PDF font cannot display your name.
+
+Under **Application preparation**, select evidence for a cover letter or map evidence to Situation, Task, Action and Result. The letter uses the chosen evidence verbatim with an optional recipient and area of interest. **Suggest STAR matches** uses keyword cues to fill empty steps. Check that the selected facts describe the same project. Missing STAR entries stay marked and prevent copying a complete story. **Posting checks** flags possible seniority, availability, sponsorship and location issues. A flagged listing may still be active.
+
+**Local-first mode** at `/local` accepts pasted facts, TXT and a saved local evidence JSON file. The evidence and job text stay in browser memory. Reload or clear the workspace to discard them. **Save encrypted backup** downloads only the facts as a JSON file encrypted with AES-GCM. Use the same passphrase (at least 12 characters) to reopen the file. The browser derives the key with PBKDF2-SHA-256 and a random salt. There is no passphrase recovery. Keep finished resumes and clipboard copies private because they are readable without a passphrase. Provider analysis, version approval and verified resume downloads require the regular workspace.
 
 ## Current Product Status
 

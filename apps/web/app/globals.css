@@ -1640,3 +1640,13 @@ html[data-theme="dark"] .success {
   .resume-comparison textarea { min-height: 14rem; }
   .rewrite-editor, .rewrite-editor .card { padding: .75rem; }
 }
+
+.builder, .builder .form { grid-template-columns: minmax(0,1fr); }
+.builder-controls { border: 0; padding: 0; margin: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); }
+.builder-controls select { display: block; width: 100%; margin-top: .4rem; }
+.resume-paper { display: block; background: white; width: min(100%, 760px); margin: auto; box-shadow: var(--shadow); border: 1px solid var(--line); }
+.section-move { display: flex; gap: .4rem; align-items: center; margin: .6rem 0; }
+.section-move strong { flex: 1; }
+.builder pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-family: inherit; }
+.builder .added { background: #d1fae5; color: #065f46; }
+.builder .removed { background: #fee2e2; color: #991b1b; }

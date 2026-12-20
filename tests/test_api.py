@@ -1046,7 +1046,23 @@ def test_rewrite_integrity_and_export(tmp_path, monkeypatch):
         assert "Production verification is pending." in result["text"]
     assert result["text"].startswith("Skills\nPython and SQL\nProjects\nDeveloped Python reports.")
     assert api.get(path+"/versions/7/export").status_code == 409
+    build = path+"/versions/7/build/"
+    layout_path = path+"/versions/7/layout"
+    assert api.put(layout_path, json={}).status_code == 409
+    assert api.post(build+"pdf", json={}).status_code == 409
     assert api.post(path+"/versions/7/approve").is_success
+    assert api.put(layout_path, json={"template": "Data engineer", "contact_space": True}).is_success
+    saved = api.get(path).json()["versions"][6]["layout"]
+    assert saved["template"] == "Data engineer" and "contact_space" not in saved
+    preview = api.post(build+"preview", json={}).json()
+    assert preview["pages"] and preview["diff"]
+    for fmt in ("pdf", "docx", "txt", "md", "json"):
+        file = api.post(build+fmt, json={})
+        assert file.is_success, file.text[:300]
+        assert "no-store" in file.headers["cache-control"]
+        assert "attachment" in file.headers["content-disposition"]
+    assert api.post(build+"pdf", json={"text":"fake"}).status_code == 422
+    assert api.post(build+"pdf", json={"order":[1,1]}).status_code == 422
     assert api.get(path+"/versions/7/export").text == result["text"]
     monkeypatch.setattr(rewrite, "call_llm_with_retry",
                         lambda prompt, config: '{"verdicts":[]}' if "Independently verify" in prompt else '{"changes":[]}')
@@ -1055,6 +1071,8 @@ def test_rewrite_integrity_and_export(tmp_path, monkeypatch):
     assert api.post(path+"/rewrite", json={**args, "version": 7}).status_code == 502
     assert len(api.get(path).json()["versions"]) == 7
     api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
+    assert api.put(layout_path, json={}).status_code == 404
+    assert api.post(build+"docx", json={}).status_code == 404
     assert api.get(path+"/versions/7/export").status_code == 404
     assert api.post(path+"/versions/7/approve").status_code == 404
     assert api.post(path+"/rewrite", json=args).status_code == 404

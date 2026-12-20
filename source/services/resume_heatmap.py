@@ -146,6 +146,9 @@ def _redact_inline_personal_details(line: str) -> str:
 
 
 def _looks_like_name(line: str) -> bool:
+    from source.services.resume_headings import ALIASES
+    if " ".join(line.casefold().split()).rstrip(":") in ALIASES:
+        return False
     if re.match(r"^\s*(?:technical +)?skills\s*:", line, re.I):
         return False
     if any(char.isdigit() for char in line):

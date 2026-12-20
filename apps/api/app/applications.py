@@ -13,7 +13,7 @@ from apps.api.app.db.database import session_scope
 from apps.api.app.db.models import AnalysisRun
 from apps.api.app.db.repositories import get_or_create_user
 from apps.api.app.services.parse_service import _extract_requirements
-from apps.api.app.services import rewrite
+from apps.api.app.services import resume_builder as builder, rewrite
 from source.ai.providers import LLMConfig
 from source.services.resume_heatmap import redact_personal_details
 
@@ -82,7 +82,7 @@ def versions(run_id: str, response: Response, current: CurrentUser = Depends(get
         if not run:
             raise HTTPException(404, "Application unavailable.")
         facts = rewrite.inventory(run.resume.redacted_text, run.result_json.get("rewrite_answers", []))
-        return {"base": run.resume.redacted_text, "versions": run.application_versions or [],
+        return {"label": " - ".join(filter(None, [run.job.company, run.job.title])), "base": run.resume.redacted_text, "versions": run.application_versions or [],
                 "sections": list(dict.fromkeys(v["section"] for v in facts.values())),
                 "provider": run.provider, "gaps": [g.normalized_skill for g in run.skill_gaps]}
 
@@ -188,7 +188,7 @@ def approve(run_id: str, version: int, current: CurrentUser = Depends(get_curren
         run = live_application(session, current, run_id, lock=True)
         entry = verified(run, version)
         history = list(run.application_versions)
-        history[version-1] = {**entry, "state": "Approved", "approved_at": datetime.now(timezone.utc).isoformat()}
+        history[version-1] = {**entry, "document": builder.structure(entry["text"]), "state": "Approved", "approved_at": datetime.now(timezone.utc).isoformat()}
         run.application_versions = history
         return {"state": "Approved"}
 
@@ -199,5 +199,41 @@ def export(run_id: str, version: int, current: CurrentUser = Depends(get_current
         entry = verified(live_application(session, current, run_id), version)
         if entry["state"] != "Approved":
             raise HTTPException(409, "Approve the verified version before export.")
+        builder.render(builder.resume(entry, builder.Layout()), builder.Layout(), "txt")
         return PlainTextResponse(entry["text"], headers={"Cache-Control": "private, no-store",
                                  "Content-Disposition": f'attachment; filename="resume-v{version}.txt"'})
+
+
+@applications.post("/{run_id}/versions/{version}/build/{fmt}")
+def build_resume(run_id: str, version: int, fmt: str, layout: builder.Layout,
+                 current: CurrentUser = Depends(get_current_user)):
+    if fmt not in {*builder.TYPES, "preview"}:
+        raise HTTPException(404, "Unknown download format.")
+    with session_scope() as session:
+        run = live_application(session, current, run_id)
+        entry = verified(run, version)
+        if entry["state"] != "Approved":
+            raise HTTPException(409, "Approve this exact version first.")
+        sections = builder.resume(entry, layout)
+        master = run.resume.redacted_text
+    headers = {"Cache-Control": "private, no-store"}
+    if fmt == "preview":
+        from fastapi.responses import JSONResponse
+        return JSONResponse(builder.preview(sections, layout, master), headers=headers)
+    data = builder.render(sections, layout, fmt)
+    headers["Content-Disposition"] = f'attachment; filename="resume-v{version}.{fmt}"'
+    return Response(data, media_type=builder.TYPES[fmt], headers=headers)
+
+
+@applications.put("/{run_id}/versions/{version}/layout")
+def save_layout(run_id: str, version: int, layout: builder.Layout, current: CurrentUser = Depends(get_current_user)):
+    with session_scope() as session:
+        run = live_application(session, current, run_id, lock=True)
+        entry = verified(run, version)
+        if entry["state"] != "Approved":
+            raise HTTPException(409, "Approve the version before saving its layout.")
+        builder.resume(entry, layout)
+        history = list(run.application_versions)
+        history[version-1] = {**entry, "layout": layout.model_dump(exclude={"contact_space"})}
+        run.application_versions = history
+        return {"saved": True}

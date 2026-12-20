@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ResumeBuilder, type Settings } from "./ResumeBuilder";
 import { authenticatedFetch } from "../lib/authenticated-fetch";
 
 type Fact = {text:string; source:string};
 type Claim = {target:string; text:string; citations:string[]; issues:string[]; section:string};
 type Version = {
-  text:string; state:string; saved:string; mode?:string; follow_ups?:string[]; handled_prompts?:string[];
+  text:string; state:string; saved:string; layout?:Settings; mode?:string; follow_ups?:string[]; handled_prompts?:string[];
   report?:{total:number; source_backed:number; confirmed:number; unsupported:number; numerical:number};
   claims?:Claim[]; facts?:Record<string,Fact>;
 };
@@ -60,23 +61,17 @@ export function RewriteEditor({id,label,refresh}:{id:string;label:string;refresh
     if(nextPrompt) setSkipped(old=>[...old,nextPrompt.id]);
     setAnswer("");setDetail("");setReview(false);
   }
-  async function action(kind:"rewrite"|"draft"|"approve"|"export"){
+  async function action(kind:"rewrite"|"draft"|"approve"){
     setBusy(true);setError("");
     try{
       const url=kind==="draft"?path:kind==="rewrite"?path+"/rewrite":path+"/versions/"+version+"/"+kind;
       const body=kind==="rewrite"?{mode,sections,version:h.versions.length,answers,consent,handled_prompts:skipped}:
         kind==="draft"?{text,version:h.versions.length}:undefined;
-      const r=await authenticatedFetch(url,kind==="export"?{cache:"no-store"}:{
+      const r=await authenticatedFetch(url,{
         method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
       if(!r.ok){
         const reason=(await r.json().catch(()=>({}))).detail;
         throw Error(typeof reason==="string"?reason:"This request failed. Check your selections and try again.");
-      }
-      if(kind==="export"){
-        const link=document.createElement("a");
-        link.href=URL.createObjectURL(await r.blob());link.download="resume-v"+version+".txt";link.click();
-        setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-        return;
       }
       const response=await authenticatedFetch(path,{cache:"no-store"});
       if(!response.ok) throw Error("Saved. Reopen the application to refresh history.");
@@ -153,6 +148,9 @@ export function RewriteEditor({id,label,refresh}:{id:string;label:string;refresh
     {!unchanged && <p>Manual edits are unverified. Save them as a draft or restore the selected version.</p>}
     <button className="button secondary" disabled={!text.trim()} onClick={()=>action("draft")}>Save manual draft</button>
     {unchanged && current?.state==="Awaiting approval" && <button className="button" onClick={()=>action("approve")}>Approve this exact version</button>}
-    {unchanged && current?.state==="Approved" && <button className="button" onClick={()=>action("export")}>Download approved TXT</button>}
+    {unchanged && current?.state==="Approved" && <a className="button secondary" href={"/builder/"+id+"/"+version}>Open full-page builder</a>}
+    {unchanged && current?.state==="Approved" &&
+      <ResumeBuilder settings={current.layout} key={version} endpoint={path+"/versions/"+version+"/build/"} version={version}
+        master={h.base} label={label} facts={current.facts??{}}/>}
   </fieldset>;
 }

@@ -6,7 +6,7 @@ import { ErrorPanel } from "../../components/ErrorPanel";
 import { ScoreCard } from "../../components/ScoreCard";
 import { getDashboardSummary } from "../../lib/api";
 
-const pipelineStages = ["Saved", "Applied", "Interview", "Rejected"];
+import { stages as pipelineStages } from "../../lib/stages";
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ confirmed?: string }> }) {
   try {

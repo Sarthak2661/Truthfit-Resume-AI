@@ -252,6 +252,7 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
       }
 
       const created = await response.json();
+      analysisRequestRef.current=null;
       router.push(`/analysis/${created.run_id}`);
     } catch (requestError) {
       setError(
@@ -278,6 +279,12 @@ export function JobAnalysisClient({ providers }: { providers: ProviderInfo[] }) 
           <strong>{resume.filename} · Active</strong>
           <small>{expires ? "Encrypted copy expires " + new Date(expires).toLocaleDateString() : "Session only"}</small>
           <details><summary>Preview extracted text</summary>
+            {[
+              resume.text.trim().length<150&&"Very little text extracted. Check for scanned pages or missing sections.",
+              /[\uFFFD\u0000]/.test(resume.text)&&"Unreadable characters detected. Try a text-based export.",
+              /\S[ \t]{5,}\S/.test(resume.text)&&"Wide gaps may indicate columns. Check the reading order.",
+              resume.text.split("\n").some(line=>line.length>500)&&"Long lines detected. Check paragraph and bullet breaks."
+            ].map(msg=>msg&&<p className="alert" key={msg}>{msg}</p>)}
             <textarea className="textarea" readOnly value={resume.text} aria-label="Original resume text" />
             <p>Redacted preview</p>
             <textarea className="textarea" readOnly value={resume.redacted_text} aria-label="Redacted resume text" />

@@ -987,7 +987,8 @@ select {
 .kanban {
   display: grid;
   gap: 1rem;
-  grid-template-columns: repeat(4, minmax(16rem, 1fr));
+  grid-template-columns: repeat(5, minmax(16rem, 1fr));
+  overflow-x: auto;
 }
 
 .kanban-column {
@@ -1669,3 +1670,6 @@ html[data-theme="dark"] .success {
 .history-diff ins, .history-diff del { display:block; padding:.5rem; overflow-wrap:anywhere; }
 .history-diff ins { background:rgba(25,170,110,.15); text-decoration:none; }
 .history-diff del { background:rgba(220,75,70,.14); }
+
+.career-bars { display:grid; gap:.75rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); }
+.career-bars meter { display:block; width:100%; height:1.4rem; accent-color:var(--accent); }

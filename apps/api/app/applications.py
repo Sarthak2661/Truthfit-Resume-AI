@@ -52,7 +52,9 @@ def compare(response: Response, current: CurrentUser = Depends(get_current_user)
     response.headers["Cache-Control"] = "private, no-store"
     with session_scope() as session:
         rows = []
+        previous = {}
         counts = Counter()
+        seen_postings = set()
         query = owned(session, current).options(
             selectinload(AnalysisRun.job),
             selectinload(AnalysisRun.resume),
@@ -71,8 +73,17 @@ def compare(response: Response, current: CurrentUser = Depends(get_current_user)
         for run, number, state in session.execute(query.order_by(AnalysisRun.created_at.desc())):
             ready = run.status == "completed"
             gaps = sorted({gap.normalized_skill for gap in run.skill_gaps})
-            counts.update(gaps)
+            from apps.api.app.application_common import posting_identity
+
+            identity = posting_identity(run)
+            if ready and identity not in seen_postings:
+                counts.update(gaps)
+                seen_postings.add(identity)
             skills = supported(run)
+            from apps.api.app.services.analysis_service import jd_hash
+
+            fingerprint = jd_hash(run.job.description)
+            previous[run.id] = (fingerprint, (run.result_json or {}).get("role_pack", {}).get("sources", []))
             rows.append(
                 dict(
                     id=run.id,
@@ -88,6 +99,23 @@ def compare(response: Response, current: CurrentUser = Depends(get_current_user)
                     state=state or "Pending",
                 )
             )
+        seen = set()
+        urls = {}
+        from source.services.job_tracker import _posting_url
+
+        for row in reversed(rows):
+            fingerprint, sources = previous[row["id"]]
+            url = _posting_url(sources[0].get("url", "")) if sources else ""
+            row["revision"] = (
+                "Revised JD"
+                if url and url in urls and urls[url] != fingerprint
+                else "Same JD content"
+                if fingerprint in seen
+                else ""
+            )
+            seen.add(fingerprint)
+            if url:
+                urls[url] = fingerprint
         rows.sort(
             key=lambda row: (
                 row["score"] is not None,
@@ -116,6 +144,7 @@ def versions(run_id: str, response: Response, current: CurrentUser = Depends(get
         return {
             "label": " - ".join(filter(None, [run.job.company, run.job.title])),
             "base": run.resume.redacted_text,
+            "keywords": (run.result_json.get("role_pack") or {}).get("keywords", []),
             "versions": ledger.history(run),
             "sections": list(dict.fromkeys(v["section"] for v in facts.values())),
             "provider": run.provider,

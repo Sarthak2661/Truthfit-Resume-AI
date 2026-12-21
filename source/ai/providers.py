@@ -2,6 +2,7 @@ import os
 import time
 import random
 import json
+from source.ai.meter import metering
 from dataclasses import dataclass
 
 import requests
@@ -319,12 +320,15 @@ def call_llm_with_retry(
 
         for attempt in range(3):
             try:
-                with timed_operation(
-                    "llm_call",
-                    provider=provider,
-                    model=model,
-                    attempt=attempt + 1,
-                    prompt_chars=len(prompt),
+                with (
+                    metering(provider, model) as record,
+                    timed_operation(
+                        "llm_call",
+                        provider=provider,
+                        model=model,
+                        attempt=attempt + 1,
+                        prompt_chars=len(prompt),
+                    ),
                 ):
                     if provider == "Claude":
                         response = _call_claude(prompt, active_config)
@@ -350,6 +354,7 @@ def call_llm_with_retry(
                             input_tokens=response.input_tokens,
                             output_tokens=response.output_tokens,
                         )
+                    record(response)
                     return response if include_usage else response.text
 
             except Exception as exc:

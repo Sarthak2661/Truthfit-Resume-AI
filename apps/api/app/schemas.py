@@ -165,7 +165,9 @@ class TrackerUpdateRequest(BaseModel):
     @classmethod
     def validate_status(cls, value: str) -> str:
         status = (value or "Saved").strip()
-        allowed = {"Saved", "Applied", "Interview", "Rejected"}
+        from apps.api.app.stages import STAGES
+
+        allowed = STAGES
         if status not in allowed:
             raise ValueError(f"Unsupported tracker status: {status}")
         return status

@@ -89,7 +89,9 @@ class AnalysisRun(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     posting_key: Mapped[str | None] = mapped_column(String(64), unique=True)
     application_versions: Mapped[list | None] = mapped_column(JSON, nullable=True)
-    processing_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    processing_deadline: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     prompt_version: Mapped[str] = mapped_column(String(32), default="v1", nullable=False)
     schema_version: Mapped[str] = mapped_column(String(32), default="v1", nullable=False)
@@ -170,3 +172,7 @@ class MasterResume(Base):
 from apps.api.app.db.history_schema import define  # noqa: E402
 
 HISTORY_TABLES = define(Base.metadata)
+
+from apps.api.app.db.usage_schema import define_usage  # noqa: E402
+
+usage = define_usage(Base.metadata)

@@ -1,4 +1,6 @@
 from collections import defaultdict
+from apps.api.app.budget import account
+from source.services.job_tracker import _posting_url
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -76,13 +78,37 @@ def create_pending_analysis(
             now = datetime.now(timezone.utc)
             if payload.create_application:
                 owner_id = user.id
+                cached = session.scalar(
+                    select(AnalysisRun)
+                    .where(
+                        AnalysisRun.user_id == owner_id,
+                        AnalysisRun.expires_at > now,
+                        AnalysisRun.posting_key.is_not(None),
+                        AnalysisRun.status.in_(("completed", "pending", "processing")),
+                        AnalysisRun.request_fingerprint == request_fingerprint,
+                    )
+                    .with_for_update()
+                )
+                if cached:
+                    if cached.status == "completed":
+                        result = dict(cached.result_json or {})
+                        result["cache_hits"] = result.get("cache_hits", 0) + 1
+                        cached.result_json = result
+                    return _analysis_run_response(cached, request_id, replayed=True)
                 posting_key = application_key(owner_id, payload)
-                existing = session.scalar(select(AnalysisRun).where(
-                    AnalysisRun.user_id == owner_id, AnalysisRun.posting_key == posting_key))
+                existing = session.scalar(
+                    select(AnalysisRun).where(
+                        AnalysisRun.user_id == owner_id, AnalysisRun.posting_key == posting_key
+                    )
+                )
                 if existing and existing.expires_at.replace(tzinfo=timezone.utc) <= now:
                     repositories.delete_analysis_run(session, existing)
                 elif existing:
-                    return _analysis_run_response(existing, request_id, replayed=True)
+                    if existing.request_fingerprint == request_fingerprint and existing.status != "failed":
+                        return _analysis_run_response(existing, request_id, replayed=True)
+                    # Keep old submissions reachable under their own immutable run ID.
+                    existing.posting_key = hashlib.sha256(f"archive:{existing.id}".encode()).hexdigest()
+                    session.flush()
             start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
             limit = daily_analysis_quota()
             used = repositories.consume_daily_analysis_quota(
@@ -138,9 +164,12 @@ def create_pending_analysis(
     except IntegrityError:
         if posting_key:
             with session_scope() as session:
-                existing = session.scalar(select(AnalysisRun).where(
-                    AnalysisRun.user_id == owner_id, AnalysisRun.posting_key == posting_key))
-                if existing:
+                existing = session.scalar(
+                    select(AnalysisRun).where(
+                        AnalysisRun.user_id == owner_id, AnalysisRun.posting_key == posting_key
+                    )
+                )
+                if existing and existing.request_fingerprint == request_fingerprint:
                     return _analysis_run_response(existing, request_id, replayed=True)
         if not idempotency_key:
             raise
@@ -174,8 +203,20 @@ def _analysis_run_response(run, request_id: str, replayed: bool) -> AnalysisRunR
     )
 
 
+def jd_hash(text):
+    normalized = "\n".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
+    return hashlib.sha256(normalized.encode()).hexdigest()
+
+
 def _analysis_request_fingerprint(payload: AnalysisRunRequest) -> str:
     safe_payload = payload.model_dump(exclude={"api_key"})
+    if payload.create_application:
+        safe_payload.update(
+            job_link=_posting_url(payload.job_link) or payload.job_link.strip(),
+            job_description=jd_hash(payload.job_description),
+            model=payload.model or PROVIDER_MODELS[payload.provider][0],
+            versions=[PROMPT_VERSION, ANALYSIS_SCHEMA_VERSION, "research-v2"],
+        )
     serialized = json.dumps(safe_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
@@ -202,6 +243,7 @@ def process_analysis_run(run_id: str, payload_data: dict, request_id: str) -> No
         if not repositories.claim_analysis_run(session, run_id):
             return
         run = repositories.get_analysis_run_internal(session, run_id)
+        owner = run.user_id
         repositories.add_agent_event(
             session=session,
             analysis_run_id=run.id,
@@ -210,11 +252,14 @@ def process_analysis_run(run_id: str, payload_data: dict, request_id: str) -> No
         )
 
     try:
-        with timed_operation(
-            "api_analysis_run",
-            request_id=request_id,
-            provider=payload.provider,
-            model=payload.model or PROVIDER_MODELS[payload.provider][0],
+        with (
+            account(owner),
+            timed_operation(
+                "api_analysis_run",
+                request_id=request_id,
+                provider=payload.provider,
+                model=payload.model or PROVIDER_MODELS[payload.provider][0],
+            ),
         ):
             pack = build_pack(payload)
             generation = generate_resume_analysis(
@@ -238,6 +283,7 @@ def process_analysis_run(run_id: str, payload_data: dict, request_id: str) -> No
 
         normalized = _finalize_analysis(analysis, payload.job_link)
         normalized["role_pack"] = pack
+        normalized["jd_hash"] = jd_hash(payload.job_description)
         normalized["rewrite_answers"] = payload.confirmed_answers if payload.create_application else []
         if payload.resume_formatting_checks:
             normalized["ats_formatting_checks"] = payload.resume_formatting_checks
@@ -255,7 +301,10 @@ def process_analysis_run(run_id: str, payload_data: dict, request_id: str) -> No
                 return
             repositories.complete_analysis_run(session, run, normalized)
             if run.posting_key:
+                normalized["posting_identity"] = application_key(owner, payload)
+                run.result_json = dict(normalized)
                 from apps.api.app.db.history import initialize
+
                 initialize(session, run)
                 repositories.update_tracker_status(session, run, "Saved")
             repositories.add_evidence_records(session, run.id, normalized)
@@ -437,8 +486,11 @@ def tailor_resume(
             raise ValueError("Provide either an analysis object or resume_text and job_description.")
 
         analysis_payload = AnalysisRunRequest(
-            target_region=payload.target_region, job_title=payload.job_title, industry=payload.industry,
-            employer_domain=payload.employer_domain, external_research=payload.external_research,
+            target_region=payload.target_region,
+            job_title=payload.job_title,
+            industry=payload.industry,
+            employer_domain=payload.employer_domain,
+            external_research=payload.external_research,
             resume_text=payload.resume_text,
             job_description=payload.job_description,
             include_cover_letter=payload.include_cover_letter,
@@ -448,19 +500,22 @@ def tailor_resume(
             api_key=payload.api_key,
         )
         pack = build_pack(analysis_payload)
-        analysis = generate_resume_analysis(
-            formatting_guidance=style_only(pack),
-            resume_text=redact_personal_details(analysis_payload.resume_text),
-            job_description=_regional_job_context(
-                analysis_payload.job_description,
-                analysis_payload.target_region,
-            ),
-            include_cover_letter=analysis_payload.include_cover_letter,
-            user_projects=analysis_payload.user_projects,
-            provider=analysis_payload.provider,
-            model=analysis_payload.model or PROVIDER_MODELS[analysis_payload.provider][0],
-            api_key=analysis_payload.api_key,
-        )
+        with session_scope() as session:
+            owner = _resolve_user(session, current_user).id
+        with account(owner):
+            analysis = generate_resume_analysis(
+                formatting_guidance=style_only(pack),
+                resume_text=redact_personal_details(analysis_payload.resume_text),
+                job_description=_regional_job_context(
+                    analysis_payload.job_description,
+                    analysis_payload.target_region,
+                ),
+                include_cover_letter=analysis_payload.include_cover_letter,
+                user_projects=analysis_payload.user_projects,
+                provider=analysis_payload.provider,
+                model=analysis_payload.model or PROVIDER_MODELS[analysis_payload.provider][0],
+                api_key=analysis_payload.api_key,
+            )
         analysis = _finalize_analysis(analysis)
 
     return TailorResponse(
@@ -580,7 +635,9 @@ def _analysis_list_item(run) -> AnalysisListItem:
 
 
 def _tracker_status_counts(runs) -> dict[str, int]:
-    counts = {"Saved": 0, "Applied": 0, "Interview": 0, "Rejected": 0}
+    from apps.api.app.stages import STAGES
+
+    counts = dict.fromkeys(STAGES, 0)
     for run in runs:
         status = _tracker_status(run)
         if status in counts:

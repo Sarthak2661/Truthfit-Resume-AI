@@ -36,3 +36,13 @@ def matching_profile(session, run):
     if redact_personal_details(profile["resume"]["text"]).strip() != run.resume.redacted_text.strip():
         raise HTTPException(409, "Saved resume differs from this application.")
     return profile
+
+
+def posting_identity(run):
+    result = run.result_json or {}
+    if result.get("posting_identity"):
+        return result["posting_identity"]
+    from source.services.job_tracker import _posting_url
+
+    sources = (result.get("role_pack") or {}).get("sources") or [{}]
+    return _posting_url(sources[0].get("url", "")) or run.posting_key

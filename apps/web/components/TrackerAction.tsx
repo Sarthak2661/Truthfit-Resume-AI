@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { authenticatedFetch } from "../lib/authenticated-fetch";
 
-const statuses = ["Saved", "Applied", "Interview", "Rejected"];
+import { stages as statuses } from "../lib/stages";
 
 export function TrackerAction({
   runId,

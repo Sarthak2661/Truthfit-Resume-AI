@@ -16,7 +16,7 @@ def test_postgres_migrations_and_repository_round_trip():
 
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0009_history"
+    assert revision == "0010_provider_usage"
 
     subject = f"integration:{uuid4().hex}"
     with session_scope() as session:
@@ -42,6 +42,7 @@ def test_postgres_migrations_and_repository_round_trip():
             },
         )
         from apps.api.app.db import history
+
         run.posting_key = uuid4().hex
         history.initialize(session, run)
         vid = history.row_for(session, run, 0)["id"]
@@ -54,9 +55,9 @@ def test_postgres_migrations_and_repository_round_trip():
         stored = repositories.get_analysis_run(session, run_id, user_id)
         assert stored is not None
         assert stored.overall_score == 78
-        assert repositories.common_skill_gaps(session, user_id) == [
-            {"skill": "Airflow", "count": 1}
-        ]
+        assert repositories.common_skill_gaps(session, user_id) == [{"skill": "Airflow", "count": 1}]
         user = repositories.get_or_create_user(session, subject, "integration@truthfit.local")
         repositories.delete_user_data(session, user)
-        assert not session.scalar(text("SELECT count(*) FROM resume_versions WHERE user_id=:owner"), {"owner": user_id})
+        assert not session.scalar(
+            text("SELECT count(*) FROM resume_versions WHERE user_id=:owner"), {"owner": user_id}
+        )

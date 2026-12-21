@@ -179,20 +179,24 @@ def complete_analysis_run(session: Session, run: AnalysisRun, analysis: dict) ->
 def claim_analysis_run(session: Session, run_id: str) -> bool:
     now = datetime.now(timezone.utc)
     claimed = session.execute(
-        update(AnalysisRun).where(AnalysisRun.id == run_id, AnalysisRun.status == "pending")
+        update(AnalysisRun)
+        .where(AnalysisRun.id == run_id, AnalysisRun.status == "pending")
         .values(status="processing", processing_deadline=now + timedelta(minutes=10))
         .returning(AnalysisRun.id)
     ).scalar_one_or_none()
     return claimed is not None
 
 
-def lock_active_analysis_run(session: Session, run_id: str, expected_status: str = "processing") -> AnalysisRun | None:
+def lock_active_analysis_run(
+    session: Session, run_id: str, expected_status: str = "processing"
+) -> AnalysisRun | None:
     # Conditional UPDATE locks the row until terminal state and child records commit.
     conditions = [AnalysisRun.id == run_id, AnalysisRun.status == expected_status]
     if expected_status == "processing":
         conditions.append(AnalysisRun.processing_deadline > datetime.now(timezone.utc))
-    locked = session.execute(update(AnalysisRun).where(*conditions)
-                             .values(status=expected_status).returning(AnalysisRun.id)).scalar_one_or_none()
+    locked = session.execute(
+        update(AnalysisRun).where(*conditions).values(status=expected_status).returning(AnalysisRun.id)
+    ).scalar_one_or_none()
     return session.get(AnalysisRun, locked, populate_existing=True) if locked else None
 
 
@@ -200,17 +204,31 @@ def recover_stalled_analyses(session: Session, now: datetime | None = None) -> i
     now = now or datetime.now(timezone.utc)
     stale = or_(
         and_(AnalysisRun.status == "pending", AnalysisRun.created_at <= now - timedelta(minutes=15)),
-        and_(AnalysisRun.status == "processing", or_(AnalysisRun.processing_deadline <= now,
-             and_(AnalysisRun.processing_deadline.is_(None), AnalysisRun.created_at <= now - timedelta(minutes=15)))),
+        and_(
+            AnalysisRun.status == "processing",
+            or_(
+                AnalysisRun.processing_deadline <= now,
+                and_(
+                    AnalysisRun.processing_deadline.is_(None),
+                    AnalysisRun.created_at <= now - timedelta(minutes=15),
+                ),
+            ),
+        ),
     )
     ids = list(session.scalars(select(AnalysisRun.id).where(stale).limit(500)))
     count = 0
     for run_id in ids:
-        locked = session.execute(update(AnalysisRun).where(AnalysisRun.id == run_id, stale)
-                                 .values(status="failed").returning(AnalysisRun.id)).scalar_one_or_none()
+        locked = session.execute(
+            update(AnalysisRun)
+            .where(AnalysisRun.id == run_id, stale)
+            .values(status="failed")
+            .returning(AnalysisRun.id)
+        ).scalar_one_or_none()
         if locked:
             run = session.get(AnalysisRun, locked, populate_existing=True)
-            fail_analysis_run(session, run, "analysis_stalled", "Analysis timed out. Start a new review to retry.")
+            fail_analysis_run(
+                session, run, "analysis_stalled", "Analysis timed out. Start a new review to retry."
+            )
             count += 1
     return count
 
@@ -305,6 +323,7 @@ def account_data_summary(session: Session, user_id: str) -> dict:
 
 def delete_analysis_run(session: Session, run: AnalysisRun) -> dict[str, int]:
     from apps.api.app.db.history import remove
+
     remove(session, run)
     resume_id = run.resume_id
     job_id = run.job_id
@@ -342,6 +361,9 @@ def delete_user_data(session: Session, user: User) -> dict[str, int]:
     totals["jobs"] += int(session.execute(delete(Job).where(Job.user_id == user.id)).rowcount or 0)
     session.execute(delete(DailyAnalysisUsage).where(DailyAnalysisUsage.user_id == user.id))
     totals["resumes"] += session.execute(delete(MasterResume).where(MasterResume.user_id == user.id)).rowcount
+    from apps.api.app.db.models import usage
+
+    session.execute(delete(usage).where(usage.c.user_id == user.id))
     session.delete(user)
     session.flush()
     return totals
@@ -477,8 +499,11 @@ def update_tracker_status(
     )
     if status == "Applied" and not resolved_applied_at:
         resolved_applied_at = now.date().isoformat()
+    stages = dict(current_tracker.get("stages", {}))
+    stages.setdefault(status, now.date().isoformat())
     result["tracker"] = {
         **current_tracker,
+        "stages": stages,
         "status": status,
         "notes": notes if notes or "notes" not in current_tracker else current_tracker.get("notes", ""),
         "priority": priority if priority is not None else str(current_tracker.get("priority") or "Normal"),
@@ -511,10 +536,7 @@ def list_analysis_runs(
 
 
 def analysis_counts(session: Session, user_id: str) -> dict[str, int]:
-    total = (
-        session.scalar(select(func.count()).select_from(AnalysisRun).where(active_owner(user_id)))
-        or 0
-    )
+    total = session.scalar(select(func.count()).select_from(AnalysisRun).where(active_owner(user_id))) or 0
     completed = (
         session.scalar(
             select(func.count())

@@ -10,6 +10,10 @@ class ProviderError(RuntimeError):
         self.model = model
 
 
+class SpendingLimitError(ProviderError):
+    code = "spending_limit"
+
+
 class ProviderAuthenticationError(ProviderError):
     code = "provider_authentication_error"
 
@@ -39,6 +43,7 @@ class ProviderResponseError(ProviderError):
 
 def public_provider_message(error: ProviderError) -> str:
     messages = {
+        SpendingLimitError: "AI spending limit reached. Check the dashboard for remaining budget.",
         ProviderAuthenticationError: "The provider rejected the API key. Check the key and try again.",
         ProviderRateLimitError: "The provider rate limit was reached. Wait briefly and retry the analysis.",
         ProviderTimeoutError: "The provider did not respond in time. Retry the analysis.",

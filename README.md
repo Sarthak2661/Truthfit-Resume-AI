@@ -49,7 +49,7 @@ In **Analyze**, reuse one master resume for multiple postings. Completed reviews
 - Completed applications rank by supported skills divided by supported plus missing skills, with estimated match as the tie-breaker. A supported skill needs an evidence annotation and a text match in both documents. Scores are internal estimates, not employer ATS scores or hiring probabilities.
 - Choose **Rewrite / edit** to review the snapshot, generate a rewrite or save a manual draft. Each version belongs to that application. Tracker status remains independent. Versions expire with their analysis.
 
-Apply Alembic migrations through `0009_history` before starting the API and workers. The comparison includes new reviews created with `create_application: true` by the Next.js app. Earlier reviews remain in history. Use the version history to compare later drafts and approved exports.
+Apply Alembic migrations through `0010_provider_usage` before starting the API and workers. The comparison includes new reviews created with `create_application: true` by the Next.js app. Earlier reviews remain in history. Use the version history to compare later drafts and approved exports.
 
 ### Phase 4 - Research before tailoring
 
@@ -173,6 +173,38 @@ The comparison dashboard retrieves the latest version for each application in th
 **0 of 34 unsupported proposals reached approval review (0%). All 16 supported controls passed.** Run `python -m scripts.evaluate_claims` to reproduce the [50 labeled cases](evaluations/v1/rewrite-claims.json). The numerator counts labeled unsupported proposals that pass verification. The denominator is all labeled unsupported proposals. Challenges include JD-only AWS experience, changed dates, invented metrics, lost caveats, swapped quantities and reassigned tools.
 
 This offline regression test supplies fixed proposed edits and simulates a permissive reviewer. It measures the deterministic filter on known cases used during development. It does not estimate how often a live model invents claims, guarantee factual accuracy or measure hiring outcomes.
+
+
+### Phase 11 - Resume intelligence and integrity
+
+Review extraction warnings on upload, then open **Dashboard → Rewrite / edit**. The evidence checklist distinguishes confirmed answers, skipped questions and unresolved gaps. Removing an answer reopens its question. The integrity report highlights unsupported proposals and links changed lines to source IDs. Keyword coverage compares literal matches in the original and selected text. Added terms show the checked section and citations when available. Unverified edits do not establish qualifications.
+
+### Phase 12 - Analysis reuse and provider budgets
+
+Matching unexpired applications reuse the signed-in account's existing run. SHA-256 fingerprints include the normalized JD, posting, resume content, selected evidence, model configuration and analysis versions. Revised inputs keep prior snapshots accessible. Separate posting links retain separate histories. Public research metadata is cached per worker for seven days by default. Set `TRUTHFIT_COMPANY_CACHE_SECONDS` or `TRUTHFIT_ROLE_CACHE_SECONDS` to zero to disable that cache.
+
+Run `python -m alembic upgrade head` before starting the API and workers. Revision `0010_provider_usage` adds the per-account usage ledger. Set the same environment variables on both services.
+
+| Variable | Purpose |
+|---|---|
+| `TRUTHFIT_MODEL_PRICING_JSON` | Per-model `input_usd_per_million` and `output_usd_per_million` rates |
+| `TRUTHFIT_DAILY_USD`, `TRUTHFIT_MONTHLY_USD` | Per-account UTC limits. Zero disables that limit |
+| `TRUTHFIT_CALL_RESERVE_USD` | Default per-attempt reservation, initially $0.10 |
+| `TRUTHFIT_MODEL_MAX_USD_JSON` | Estimated maximum reservation by requested model, for example `{"example-model":0.25}` |
+
+Each API model attempt, including retries, reserves budget before dispatch. Reported tokens and the actual model's rates reconcile that reservation once. Failed or unpriced calls retain their hold. The dashboard reports overruns and unknown costs separately. Completed analysis reuses estimate avoided cost using the original recorded price. These are estimates. Use provider billing limits for hard caps. External search and standalone Streamlit calls are excluded. Account data deletion clears the ledger.
+
+### Phase 13 - Interview and outreach
+
+Open **Interview and outreach** beside an application. The recorded submission takes priority over later drafts. Without a recorded submission, the latest approved rewrite is used. Technical, project, behavioral and STAR prompts select relevant approved excerpts or request missing evidence. Original-only submissions support practice prompts without verified answer excerpts.
+
+Choose an approved line to draft a cover letter, connection request, recruiter email or follow-up. Review the recipient and wording. Edits are local and require acknowledgment before using the copy button. Reset restores the generated text. Switching the source can discard edits. Nothing is sent automatically.
+
+### Phase 14 - Career analytics
+
+Open **Career analytics and AI spending** for seven-day, 30-day or custom inclusive date ranges. The cohort uses the most recent submitted revision's applied date or the latest analysis date when undated. Weekly and monthly trends require a dated application. Each posting counts once, with gaps from its latest analysis. Separate counts show analysis volume and reuse. The tracker and API share `apps/web/lib/stages.json`.
+
+Recorded interviews and offers are independent milestones. An offer without an interview record is flagged without inventing an interview. Response delay uses the first recorded interview, rejection or offer date. Tracker update dates may differ from employer response dates. Revision numbers are local to each application. Outcomes do not establish causation. Provider spending uses its own UTC windows independent of application filters.
 
 ## Current Product Status
 

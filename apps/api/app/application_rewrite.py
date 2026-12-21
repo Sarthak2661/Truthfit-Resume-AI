@@ -12,6 +12,7 @@ from apps.api.app.db.database import session_scope
 from apps.api.app.services import resume_builder as builder
 from apps.api.app.services import rewrite
 from source.ai.providers import LLMConfig
+from source.ai.errors import SpendingLimitError, public_provider_message
 from source.services.resume_heatmap import redact_personal_details
 
 applications = APIRouter()
@@ -22,6 +23,7 @@ class RewriteRequest(rewrite.Strict):
     mode: rewrite.Mode
     sections: list[str] = Field(default_factory=list, max_length=16)
     answers: list[str] = Field(default_factory=list, max_length=12)
+    confirmed_prompts: dict[str, int] = Field(default_factory=dict, max_length=300)
     handled_prompts: list[str] = Field(default_factory=list, max_length=300)
     consent: bool
 
@@ -30,6 +32,11 @@ class RewriteRequest(rewrite.Strict):
 def rewrite_resume(run_id: str, body: RewriteRequest, current: CurrentUser = Depends(get_current_user)):
     if not body.consent:
         raise HTTPException(400, "Confirm processing by the application provider.")
+    if any(
+        k not in body.handled_prompts or not 0 <= i < len(body.answers)
+        for k, i in body.confirmed_prompts.items()
+    ):
+        raise HTTPException(422, "Invalid evidence reference.")
     if any(len(key) > 256 for key in body.handled_prompts):
         raise HTTPException(422, "Invalid follow-up reference.")
     if sum(map(len, body.answers)) > 5000:
@@ -42,6 +49,7 @@ def rewrite_resume(run_id: str, body: RewriteRequest, current: CurrentUser = Dep
         pack = run.result_json.get("role_pack")
         if not pack:
             raise HTTPException(409, "Run a new analysis with role research before rewriting.")
+        owner = run.user_id
         config = LLMConfig(provider=run.provider, model=run.model)
         answers = run.result_json.get("rewrite_answers", [])
         facts = rewrite.inventory(base, [*answers, *(redact_personal_details(x) for x in body.answers)])
@@ -52,7 +60,12 @@ def rewrite_resume(run_id: str, body: RewriteRequest, current: CurrentUser = Dep
     ):
         raise HTTPException(422, "Select at least one available section.")
     try:
-        result = rewrite.generate(config, body.mode, body.sections, facts, pack, jd, base)
+        from apps.api.app.budget import account
+
+        with account(owner):
+            result = rewrite.generate(config, body.mode, body.sections, facts, pack, jd, base)
+    except SpendingLimitError as exc:
+        raise HTTPException(429, public_provider_message(exc)) from None
     except Exception:
         raise HTTPException(
             502, "Generation or verification did not finish. No version was approved. Retry later."
@@ -63,6 +76,7 @@ def rewrite_resume(run_id: str, body: RewriteRequest, current: CurrentUser = Dep
         if len(history) != body.version:
             raise HTTPException(409, "A newer version exists. Reopen this application.")
         result["saved"] = datetime.now(timezone.utc).isoformat()
+        result["confirmed_prompts"] = body.confirmed_prompts
         result["handled_prompts"] = list(dict.fromkeys(body.handled_prompts))
         result["follow_ups"] = [redact_personal_details(x) for x in body.answers]
         ledger.record(session, run, len(history) + 1, result)

@@ -1,4 +1,16 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 
 from apps.api.app.auth import CurrentUser, get_current_user
 from apps.api.app.analysis_queue import enqueue_analysis
@@ -7,6 +19,7 @@ from apps.api.app.interview import router as interview_router
 from apps.api.app.profile_facts import selected_notes
 from source.services.resume_heatmap import redact_personal_details
 from apps.api.app.master import master_router
+from apps.api.app.career import career
 from apps.api.app.applications import applications
 
 from apps.api.app.schemas import (
@@ -51,6 +64,7 @@ router = APIRouter()
 router.include_router(master_router)
 router.include_router(interview_router)
 router.include_router(applications)
+router.include_router(career)
 
 
 @router.get("/health", response_model=HealthResponse, tags=["system"])
@@ -115,8 +129,13 @@ def run_analysis_endpoint(
     projects = "\n".join([*notes, payload.user_projects]).strip()
     if len(projects) > 5000:
         raise HTTPException(422, "Shorten project notes or exclude answers to fit 5,000 characters.")
-    payload = payload.model_copy(update={"user_projects": redact_personal_details(projects), "interview_ids": [],
-                                         "confirmed_answers": [redact_personal_details(n) for n in notes]})
+    payload = payload.model_copy(
+        update={
+            "user_projects": redact_personal_details(projects),
+            "interview_ids": [],
+            "confirmed_answers": [redact_personal_details(n) for n in notes],
+        }
+    )
     accepted = create_pending_analysis(
         payload=payload,
         request_id=request.state.request_id,

@@ -842,7 +842,10 @@ def test_master_resume_is_opt_in_encrypted_and_owned(tmp_path, monkeypatch):
     monkeypatch.setenv("TRUTHFIT_RETENTION_ENCRYPTION_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
     api = client(tmp_path)
     path = "/resumes/master"
-    parsed = api.post("/resumes/parse", files={"file": ("private.txt", b"Python developer with SQL experience", "text/plain")}).json()
+    parsed = api.post(
+        "/resumes/parse",
+        files={"file": ("private.txt", b"Python developer with SQL experience", "text/plain")},
+    ).json()
     assert api.get(path).json() is None
     assert api.put(path, json=parsed).status_code == 200
     with session_scope() as session:
@@ -872,7 +875,9 @@ def test_private_profile_sources_and_ownership(tmp_path, monkeypatch):
     notes = "/profile/notes"
     body = {"text": "Built SQL reports", "category": "projects", "source": "chat"}
     assert api.post(notes, json=body).status_code == 409
-    parsed = api.post("/resumes/parse", files={"file": ("x.txt", b"Projects\nExample\n- Built ETL", "text/plain")}).json()
+    parsed = api.post(
+        "/resumes/parse", files={"file": ("x.txt", b"Projects\nExample\n- Built ETL", "text/plain")}
+    ).json()
     assert api.put(master, json=parsed).is_success
     result = api.post(notes, json=body).json()
     assert api.post(notes, json=body).json() == result
@@ -883,7 +888,9 @@ def test_private_profile_sources_and_ownership(tmp_path, monkeypatch):
     assert "Built SQL reports" not in api.get(master).text
     with session_scope() as session:
         row = session.query(MasterResume).one()
-        assert any(x["association"] == "Example" and x["status"] == "source_backed" for x in unpack(row)["facts"])
+        assert any(
+            x["association"] == "Example" and x["status"] == "source_backed" for x in unpack(row)["facts"]
+        )
     api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
     assert api.put(master, json=parsed).is_success
     assert api.delete(path).status_code == 404
@@ -897,7 +904,9 @@ def test_private_profile_sources_and_ownership(tmp_path, monkeypatch):
     assert not confirmed_context(TEST_USER_A, "Skills\nSQL")
     assert api.delete(path).is_success
     assert api.post("/profile/github?repository=../bad").status_code == 422
-    assert api.post("/profile/certificate", files={"file": ("cert.txt", b"Example certification", "text/plain")}).is_success
+    assert api.post(
+        "/profile/certificate", files={"file": ("cert.txt", b"Example certification", "text/plain")}
+    ).is_success
     assert api.delete(master).is_success
     assert api.get("/profile/contributions").json() == []
 
@@ -908,7 +917,9 @@ def test_independent_applications(monkeypatch, tmp_path):
     def analyze(**kwargs):
         result = sample_analysis()
         result["skills_analysis"] = {
-            "matched_skills": [{"skill": "Python", "resume_evidence": "Python ETL", "evidence_status": "Supported"}],
+            "matched_skills": [
+                {"skill": "Python", "resume_evidence": "Python ETL", "evidence_status": "Supported"}
+            ],
             "missing_skills": [{"skill": "Airflow"}],
         }
         return result
@@ -917,10 +928,17 @@ def test_independent_applications(monkeypatch, tmp_path):
     api = client(tmp_path)
 
     def submit(link, jd):
-        return api.post("/analysis/run", json=dict(
-            create_application=True, resume_text="Skills: Python ETL SQL", job_description=jd,
-            job_title="Engineer", company="Example", job_link="https://example.org/jobs/" + link,
-        )).json()["run_id"]
+        return api.post(
+            "/analysis/run",
+            json=dict(
+                create_application=True,
+                resume_text="Skills: Python ETL SQL",
+                job_description=jd,
+                job_title="Engineer",
+                company="Example",
+                job_link="https://example.org/jobs/" + link,
+            ),
+        ).json()["run_id"]
 
     jd = "Required: Python and SQL. Preferred: Airflow automation."
     a = submit("1", jd)
@@ -952,7 +970,9 @@ def test_interview_consent_and_profile_isolation(tmp_path, monkeypatch):
 
     monkeypatch.setenv("TRUTHFIT_RETENTION_ENCRYPTION_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
     api = client(tmp_path)
-    master = api.post("/resumes/parse", files={"file": ("x.txt", b"Skills: Python and SQL", "text/plain")}).json()
+    master = api.post(
+        "/resumes/parse", files={"file": ("x.txt", b"Skills: Python and SQL", "text/plain")}
+    ).json()
     jd = "Required: automated pipeline scheduling with Airflow. Preferred: AWS."
     data = {"resume_text": master["text"], "job_description": jd}
     questions = api.post("/interview/questions", json=data).json()["questions"]
@@ -961,8 +981,15 @@ def test_interview_consent_and_profile_isolation(tmp_path, monkeypatch):
     assert not api.get("/profile/contributions").json()
     answer = "I configured GitHub Actions. Production verification is pending."
     q = next(q for q in questions if "scheduled" in q["prompt"])
-    note = dict(**data, text=answer, category=q["category"], requirement=q["requirement"],
-                prompt=q["prompt"], company="Sample", job_title="Engineer")
+    note = dict(
+        **data,
+        text=answer,
+        category=q["category"],
+        requirement=q["requirement"],
+        prompt=q["prompt"],
+        company="Sample",
+        job_title="Engineer",
+    )
     assert api.post("/profile/interview", json={**note, "requirement": "fabricated"}).status_code == 422
     assert api.post("/profile/interview", json=note).status_code == 409
     assert api.put("/resumes/master", json=master).is_success
@@ -971,14 +998,17 @@ def test_interview_consent_and_profile_isolation(tmp_path, monkeypatch):
     assert saved["status"] == "user_confirmed"
     assert api.post("/profile/interview", json=note).json() == saved
     assert len(api.get("/profile/contributions").json()) == 1
-    origin, = api.get("/profile/contributions").json()[0]["origins"]
+    (origin,) = api.get("/profile/contributions").json()[0]["origins"]
     assert origin["requirement"] == q["requirement"] and origin["company"] == "Sample"
     assert len(origin["posting_key"]) == 64
     second = {**data, "use_profile": True, "job_description": "Required: production deployment on AWS."}
 
     def suggestions(payload):
-        return [s for q in api.post("/interview/questions", json=payload).json()["questions"]
-                for s in q["suggestions"]]
+        return [
+            s
+            for q in api.post("/interview/questions", json=payload).json()["questions"]
+            for s in q["suggestions"]
+        ]
 
     assert suggestions(second)[0] == {"text": answer, "id": saved["id"]}
     assert not suggestions({**second, "use_profile": False})
@@ -1013,13 +1043,19 @@ def test_rewrite_integrity_and_export(tmp_path, monkeypatch):
 
     api = client(tmp_path)
     monkeypatch.setattr(analysis_service, "generate_resume_analysis", lambda **kwargs: sample_analysis())
-    data = dict(create_application=True, resume_text="Skills\nPython and SQL\nProjects\nCreated Python reports.",
-                job_description="Required: Python reporting and AWS.", company="Example", job_title="Engineer",
-                analysis_consent=True, confirmed_answers=["I tested locally. Production verification is pending."])
+    data = dict(
+        create_application=True,
+        resume_text="Skills\nPython and SQL\nProjects\nCreated Python reports.",
+        job_description="Required: Python reporting and AWS.",
+        company="Example",
+        job_title="Engineer",
+        analysis_consent=True,
+        confirmed_answers=["I tested locally. Production verification is pending."],
+    )
     path = "/applications/" + api.post("/analysis/run", json=data).json()["run_id"]
     args = {"mode": "Targeted", "version": 0, "consent": True}
-    assert api.post(path+"/rewrite", json={**args, "consent": False}).status_code == 400
-    assert api.post(path+"/rewrite", json={**args, "mode": "Custom"}).status_code == 422
+    assert api.post(path + "/rewrite", json={**args, "consent": False}).status_code == 400
+    assert api.post(path + "/rewrite", json={**args, "mode": "Custom"}).status_code == 422
     proposed = "Developed enterprise-scale ETL pipelines processing millions of records daily, reducing costs by 40%."
     entailed = True
 
@@ -1031,68 +1067,82 @@ def test_rewrite_integrity_and_export(tmp_path, monkeypatch):
         return json.dumps({"changes": [{"target": "E002", "text": proposed, "citations": ["E002"]}]})
 
     monkeypatch.setattr(rewrite, "call_llm_with_retry", model)
-    blocked = api.post(path+"/rewrite", json=args).json()
+    blocked = api.post(path + "/rewrite", json=args).json()
     assert blocked["state"] == "Blocked" and blocked["report"]["numerical"] == 1
-    assert api.post(path+"/versions/1/approve").status_code == 409
-    assert api.get(path+"/versions/1/export").status_code == 409
-    assert api.post(path+"/rewrite", json=args).status_code == 409
+    assert api.post(path + "/versions/1/approve").status_code == 409
+    assert api.get(path + "/versions/1/export").status_code == 409
+    assert api.post(path + "/rewrite", json=args).status_code == 409
     proposed = "Developed Python reports."
     entailed = False
-    assert api.post(path+"/rewrite", json={**args, "version": 1}).json()["state"] == "Blocked"
+    assert api.post(path + "/rewrite", json={**args, "version": 1}).json()["state"] == "Blocked"
     entailed = True
-    for version, mode in enumerate(["Conservative", "Targeted", "ATS-focused", "Complete rewrite", "Custom"], 2):
-        result = api.post(path+"/rewrite", json={**args, "version": version, "mode": mode,
-                                                "sections": ["Relevant Projects"]}).json()
+    for version, mode in enumerate(
+        ["Conservative", "Targeted", "ATS-focused", "Complete rewrite", "Custom"], 2
+    ):
+        result = api.post(
+            path + "/rewrite",
+            json={**args, "version": version, "mode": mode, "sections": ["Relevant Projects"]},
+        ).json()
         assert result["state"] == "Awaiting approval", result
         assert result["report"] == dict(total=3, source_backed=2, confirmed=1, unsupported=0, numerical=0)
         assert "Production verification is pending." in result["text"]
     assert result["text"].startswith("Skills\nPython and SQL\nProjects\nDeveloped Python reports.")
-    assert api.get(path+"/versions/7/export").status_code == 409
-    build = path+"/versions/7/build/"
-    sources = path+"/answer-sources"
+    assert api.get(path + "/versions/7/export").status_code == 409
+    build = path + "/versions/7/build/"
+    sources = path + "/answer-sources"
     response = api.get(sources)
     assert response.is_success and "no-store" in response.headers["cache-control"]
     assert any("Python" in item["text"] for item in response.json()["facts"].values())
-    assert api.get(sources+"?include_profile=true").status_code == 409
-    layout_path = path+"/versions/7/layout"
+    assert api.get(sources + "?include_profile=true").status_code == 409
+    layout_path = path + "/versions/7/layout"
     assert api.put(layout_path, json={}).status_code == 409
-    assert api.post(build+"pdf", json={}).status_code == 409
-    assert api.post(path+"/versions/7/approve").is_success
+    assert api.post(build + "pdf", json={}).status_code == 409
+    assert api.post(path + "/versions/7/approve").is_success
     assert api.put(layout_path, json={"template": "Data engineer", "contact_space": True}).is_success
     saved = api.get(path).json()["versions"][6]["layout"]
     assert api.get(sources).json()["approved"] == result["text"]
     assert saved["template"] == "Data engineer" and "contact_space" not in saved
-    preview = api.post(build+"preview", json={}).json()
+    preview = api.post(build + "preview", json={}).json()
     assert preview["pages"] and preview["diff"]
     for fmt in ("pdf", "docx", "txt", "md", "json"):
-        file = api.post(build+fmt, json={})
+        file = api.post(build + fmt, json={})
         assert file.is_success, file.text[:300]
         assert "no-store" in file.headers["cache-control"]
         assert "attachment" in file.headers["content-disposition"]
-    assert api.post(build+"pdf", json={"text":"fake"}).status_code == 422
-    assert api.post(build+"pdf", json={"order":[1,1]}).status_code == 422
-    assert api.get(path+"/versions/7/export").text == result["text"]
-    monkeypatch.setattr(rewrite, "call_llm_with_retry",
-                        lambda prompt, config: '{"verdicts":[]}' if "Independently verify" in prompt else '{"changes":[]}')
-    assert api.post(path+"/rewrite", json={**args, "version": 7}).status_code == 502
+    assert api.post(build + "pdf", json={"text": "fake"}).status_code == 422
+    assert api.post(build + "pdf", json={"order": [1, 1]}).status_code == 422
+    assert api.get(path + "/versions/7/export").text == result["text"]
+    monkeypatch.setattr(
+        rewrite,
+        "call_llm_with_retry",
+        lambda prompt, config: '{"verdicts":[]}' if "Independently verify" in prompt else '{"changes":[]}',
+    )
+    assert api.post(path + "/rewrite", json={**args, "version": 7}).status_code == 502
     monkeypatch.setattr(rewrite, "call_llm_with_retry", lambda *args: "{}")
-    assert api.post(path+"/rewrite", json={**args, "version": 7}).status_code == 502
+    assert api.post(path + "/rewrite", json={**args, "version": 7}).status_code == 502
     assert len(api.get(path).json()["versions"]) == 7
     api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
     assert api.get(sources).status_code == 404
     assert api.post(sources, json={"confirmed": True, "text": "Built tools."}).status_code == 404
     assert api.put(layout_path, json={}).status_code == 404
-    assert api.post(build+"docx", json={}).status_code == 404
-    assert api.get(path+"/versions/7/export").status_code == 404
-    assert api.post(path+"/versions/7/approve").status_code == 404
-    assert api.post(path+"/rewrite", json=args).status_code == 404
+    assert api.post(build + "docx", json={}).status_code == 404
+    assert api.get(path + "/versions/7/export").status_code == 404
+    assert api.post(path + "/versions/7/approve").status_code == 404
+    assert api.post(path + "/rewrite", json=args).status_code == 404
 
 
 def test_rewrite_deterministic_checks():
     from apps.api.app.services.rewrite import deterministic
+
     evidence = ["Data Engineer at Acme in 2022. Built Python workflows."]
-    for claim in ["Built workflows in AWS", "Senior Data Engineer", "Data Engineer at Other",
-                  "Built workflows in 2023", "Built 40% more workflows", "Built millions of workflows"]:
+    for claim in [
+        "Built workflows in AWS",
+        "Senior Data Engineer",
+        "Data Engineer at Other",
+        "Built workflows in 2023",
+        "Built 40% more workflows",
+        "Built millions of workflows",
+    ]:
         assert len(deterministic(claim, evidence)) == 1
     assert not deterministic("Developed Python workflows.", evidence)
     assert deterministic("Deployed in production", ["Deployed locally. Production verification pending."])
@@ -1107,21 +1157,29 @@ def test_application_answer_sources_opt_in(tmp_path, monkeypatch):
     monkeypatch.setenv("TRUTHFIT_RETENTION_ENCRYPTION_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
     monkeypatch.setattr(analysis_service, "generate_resume_analysis", lambda **kwargs: sample_analysis())
     api = client(tmp_path)
-    parsed = api.post("/resumes/parse", files={"file": ("x.txt", b"Projects\nBuilt SQL tools.", "text/plain")}).json()
+    parsed = api.post(
+        "/resumes/parse", files={"file": ("x.txt", b"Projects\nBuilt SQL tools.", "text/plain")}
+    ).json()
     assert api.put("/resumes/master", json=parsed).is_success
-    data = dict(create_application=True, resume_text=parsed["text"], company="Test", job_title="Developer",
-                job_description="Python, SQL and AWS required for reporting.", analysis_consent=True)
+    data = dict(
+        create_application=True,
+        resume_text=parsed["text"],
+        company="Test",
+        job_title="Developer",
+        job_description="Python, SQL and AWS required for reporting.",
+        analysis_consent=True,
+    )
     run = api.post("/analysis/run", json=data).json()["run_id"]
     url = f"/applications/{run}/answer-sources"
     note = dict(text="Implemented daily scheduling.", category="projects", source="chat")
     item = api.post("/profile/notes", json=note).json()
-    assert note["text"] not in api.get(url+"?include_profile=true").text
-    assert api.post("/profile/notes/"+item["id"]+"/approve").is_success
+    assert note["text"] not in api.get(url + "?include_profile=true").text
+    assert api.post("/profile/notes/" + item["id"] + "/approve").is_success
     assert note["text"] not in api.get(url).text
-    response = api.get(url+"?include_profile=true")
+    response = api.get(url + "?include_profile=true")
     assert note["text"] in response.text and "AWS" not in response.text
-    assert api.delete("/profile/notes/"+item["id"]).is_success
-    assert note["text"] not in api.get(url+"?include_profile=true").text
+    assert api.delete("/profile/notes/" + item["id"]).is_success
+    assert note["text"] not in api.get(url + "?include_profile=true").text
     body = {"text": "I tested Airflow locally."}
     assert api.post(url, json=body).status_code == 422
     assert api.post(url, json={**body, "confirmed": True, "question": "private"}).status_code == 422
@@ -1129,8 +1187,10 @@ def test_application_answer_sources_opt_in(tmp_path, monkeypatch):
     assert saved["status"] == "user_confirmed"
     assert api.post(url, json={**body, "confirmed": True}).json()["id"] == saved["id"]
     assert body["text"] not in api.get(url).text
-    assert body["text"] in api.get(url+"?include_profile=true").text
-    other = api.post("/resumes/parse", files={"file": ("y.txt", b"Projects\nCreated reports.", "text/plain")}).json()
+    assert body["text"] in api.get(url + "?include_profile=true").text
+    other = api.post(
+        "/resumes/parse", files={"file": ("y.txt", b"Projects\nCreated reports.", "text/plain")}
+    ).json()
     assert api.put("/resumes/master", json=other).is_success
     assert api.post(url, json={**body, "confirmed": True}).status_code == 409
 
@@ -1158,50 +1218,59 @@ def test_history_ownership_restoration_and_cleanup(tmp_path, monkeypatch):
     monkeypatch.setenv("TRUTHFIT_CLEANUP_ENABLED", "true")
     monkeypatch.setattr(analysis_service, "generate_resume_analysis", lambda **_: sample_analysis())
     api = client(tmp_path)
-    payload = dict(create_application=True, resume_text="Projects\nBuilt SQL reports.", company="History",
-                   job_title="Engineer", job_description="SQL and Python required.", analysis_consent=True)
+    payload = dict(
+        create_application=True,
+        resume_text="Projects\nBuilt SQL reports.",
+        company="History",
+        job_title="Engineer",
+        job_description="SQL and Python required.",
+        analysis_consent=True,
+    )
     rid = api.post("/analysis/run", json=payload).json()["run_id"]
-    path = "/applications/"+rid
-    first = path+"/versions/0"
-    assert api.get(path+"/history").json()["versions"][0]["state"] == "Original"
-    assert api.post(first+"/evidence", json={"q": "SQL"}).json()[0]["code"] == "E001"
+    path = "/applications/" + rid
+    first = path + "/versions/0"
+    assert api.get(path + "/history").json()["versions"][0]["state"] == "Original"
+    assert api.post(first + "/evidence", json={"q": "SQL"}).json()[0]["code"] == "E001"
     assert api.post(path, json={"text": "Created Python reports.", "version": 0}).is_success
-    assert "Python" in api.get(first+"/compare?other=1").text
-    assert api.post(first+"/restore", json={"latest": 0}).status_code == 409
-    assert api.post(first+"/restore", json={"latest": 1}).json()["version"] == 2
+    assert "Python" in api.get(first + "/compare?other=1").text
+    assert api.post(first + "/restore", json={"latest": 0}).status_code == 409
+    assert api.post(first + "/restore", json={"latest": 1}).json()["version"] == 2
     data = api.get(path).json()
     assert data["versions"][1]["text"] == data["base"]
-    assert api.post(path+"/versions/2/submit", json={"digest": "a"*64}).status_code == 409
-    assert api.post(first+"/submit", json={"digest": "a"*64}).is_success
-    assert api.post(first+"/submit", json={"digest": "a"*64}).is_success
-    assert api.put(first+"/label",json={"label":"Final application"}).is_success
-    timeline = api.get(path+"/history").json()
+    assert api.post(path + "/versions/2/submit", json={"digest": "a" * 64}).status_code == 409
+    assert api.post(first + "/submit", json={"digest": "a" * 64}).is_success
+    assert api.post(first + "/submit", json={"digest": "a" * 64}).is_success
+    assert api.put(first + "/label", json={"label": "Final application"}).is_success
+    timeline = api.get(path + "/history").json()
     assert timeline["versions"][0]["label"] == "Final application"
     assert len(timeline["submissions"]) == 1
     assert timeline["submissions"][0]["created_at"].endswith("+00:00")
     assert all(row["saved"].endswith("+00:00") for row in timeline["versions"])
     assert api.get("/tracker").json()["jobs"][0]["submitted_version"] == 0
+    assert api.get("/career").json()["groups"]["Overall"]["Unique postings"] == [1, 1, 0, 0]
+    assert api.get("/career/" + rid + "/prepare").json()["version"] == 0
     entry = dict(kind="interview", text="Private STAR example")
-    item = api.post(first+"/journal", json=entry).json()["id"]
-    url = path+"/journal/"+item
+    item = api.post(first + "/journal", json=entry).json()["id"]
+    url = path + "/journal/" + item
     with session_scope() as session:
         assert entry["text"] not in session.scalar(select(history.answers.c.ciphertext))
     assert api.get(url).json()["text"] == entry["text"]
     api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
-    for endpoint in (path+"/history", first+"/compare?other=1", url):
+    assert not api.get("/career").json()["groups"]
+    for endpoint in (path + "/history", first + "/compare?other=1", url, "/career/" + rid + "/prepare"):
         assert api.get(endpoint).status_code == 404
     assert api.delete(url).status_code == 404
-    assert api.post(first+"/journal", json=entry).status_code == 404
-    assert api.post(first+"/restore", json={"latest": 2}).status_code == 404
-    assert api.post(first+"/submit", json={"digest": "a"*64}).status_code == 404
+    assert api.post(first + "/journal", json=entry).status_code == 404
+    assert api.post(first + "/restore", json={"latest": 2}).status_code == 404
+    assert api.post(first + "/submit", json={"digest": "a" * 64}).status_code == 404
     api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_A
     assert api.delete(url).is_success
     assert api.get(url).status_code == 404
-    assert api.post(first+"/journal", json={**entry, "kind": "answers"}).is_success
+    assert api.post(first + "/journal", json={**entry, "kind": "answers"}).is_success
     with session_scope() as session:
-        session.get(AnalysisRun, rid).expires_at = datetime.now(timezone.utc)-timedelta(seconds=1)
-    assert api.get(path+"/history").status_code == 404
-    assert api.get("/analysis/"+rid).status_code == 404
+        session.get(AnalysisRun, rid).expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    assert api.get(path + "/history").status_code == 404
+    assert api.get("/analysis/" + rid).status_code == 404
     assert not api.get("/tracker").json()["jobs"]
     assert cleanup_expired_data()["analyses"] == 1
     with session_scope() as session:
@@ -1224,3 +1293,99 @@ def test_rewrite_shares_the_expensive_request_limit(tmp_path, monkeypatch):
     api = client(tmp_path)
     assert api.post("/applications/missing/rewrite", json={}).status_code == 422
     assert api.post("/applications/missing/rewrite", json={}).status_code == 429
+
+
+def test_revisions_and_meter(tmp_path, monkeypatch):
+    from apps.api.app.services import analysis_service
+    from apps.api.app.budget import account
+    from apps.api.app.db.database import session_scope
+    from apps.api.app.db.models import AnalysisRun
+    from source.ai.meter import metering
+    from source.ai.errors import SpendingLimitError
+    from source.ai.providers import ProviderResponse
+    import pytest
+
+    monkeypatch.setattr(analysis_service, "generate_resume_analysis", lambda **_: sample_analysis())
+    api = client(tmp_path)
+    payload = dict(
+        create_application=True,
+        resume_text="Built SQL reports.",
+        company="Acme",
+        job_title="Engineer",
+        job_description="SQL required.",
+        job_link="https://example.org/jobs/42",
+        analysis_consent=True,
+    )
+
+    def submit(**kwargs):
+        return api.post("/analysis/run", json={**payload, **kwargs}).json()["run_id"]
+
+    rid = submit()
+    assert rid == submit()
+    assert submit(job_description="Python required.") != rid
+    assert api.get("/applications").json()["rows"][0]["revision"] or any(
+        r["revision"] for r in api.get("/applications").json()["rows"]
+    )
+    assert submit() == rid
+    assert submit(confirmed_answers=["Created Python reports."]) != rid
+    assert submit(resume_text="Developed SQL reports.") != rid
+    assert submit(target_region="India") != rid
+    summary = api.get("/career").json()
+    assert summary["analyses"] == 5 and summary["hits"] == 2 and summary["unpriced"] == 2
+    assert summary["groups"]["Overall"]["Unique postings"] == [1, 0, 0, 0]
+    assert not api.get("/career?end=2000-01-01").json()["groups"]
+    assert api.get("/career?start=2025-01-01&end=2024-01-01").status_code == 422
+    assert api.post("/tracker/" + rid, json={"status": "Offer"}).is_success
+    assert api.get("/career").json()["missingInterview"] == 1
+    with session_scope() as s:
+        owner = s.get(AnalysisRun, rid).user_id
+    monkeypatch.setenv("TRUTHFIT_DAILY_USD", "0.1")
+    monkeypatch.setenv("TRUTHFIT_CALL_RESERVE_USD", "0.1")
+    with account(owner):
+        with metering("Gemini", "sample") as settle:
+            settle(ProviderResponse("ok", "Gemini", "sample", "sample", 12, 7))
+        with pytest.raises(SpendingLimitError, match="limit"):
+            with metering("Gemini", "sample"):
+                pass
+        monkeypatch.setenv("TRUTHFIT_DAILY_USD", "0")
+        monkeypatch.setenv("TRUTHFIT_MONTHLY_USD", "0.1")
+        with pytest.raises(SpendingLimitError, match="limit"):
+            with metering("Gemini", "sample"):
+                pass
+    assert api.get("/career").json()["providers"]["Gemini / sample"][:2] == [1, 19]
+    api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_B
+    monkeypatch.setenv("TRUTHFIT_MONTHLY_USD", "0")
+    monkeypatch.setenv(
+        "TRUTHFIT_MODEL_PRICING_JSON", '{"sample":{"input_usd_per_million":2,"output_usd_per_million":4}}'
+    )
+    with account(owner):
+        with metering("Gemini", "sample") as settle:
+            settle(ProviderResponse("ok", "Gemini", "sample", "sample", 12, 7))
+    assert not api.get("/career").json()["providers"]
+    assert submit() != rid
+    api.app.dependency_overrides[get_current_user] = lambda: TEST_USER_A
+    assert api.get("/career").json()["providers"]["Gemini / sample"] == [2, 38, 52, 1, 0]
+    monkeypatch.setenv("TRUTHFIT_MODEL_MAX_USD_JSON", '{"sample":0.000050}')
+    monkeypatch.setenv("TRUTHFIT_DAILY_USD", "0.100102")
+    with account(owner):
+        with metering("Gemini", "sample") as settle:
+            settle(ProviderResponse("ok", "Gemini", "sample", "sample", 12, 7))
+            settle(ProviderResponse("repeat", "Gemini", "sample", "sample", 0, 0))
+        with pytest.raises(SpendingLimitError):
+            with metering("Gemini", "sample"):
+                pass
+    report = api.get("/career").json()
+    assert report["over"] == 2 and report["held"] == 100000
+    assert report["spend"] == [100104, 100104]
+
+
+def test_outcome_dates():
+    from apps.api.app.career import outcome
+
+    tracker = {
+        "applied_at": "2026-01-02",
+        "status": "Offer",
+        "stages": {"Interview": "2026-01-06", "Offer": "2026-01-10"},
+    }
+    assert outcome(tracker) == ([1, 1, 1, 1], "2026-01-02", 4)
+    assert outcome({"status": "Saved"}) == ([1, 0, 0, 0], None, None)

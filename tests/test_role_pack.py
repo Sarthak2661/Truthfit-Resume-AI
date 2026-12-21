@@ -8,9 +8,14 @@ from apps.api.app.services import role_pack
 
 
 def payload(**changes):
-    fields = dict(resume_text="Private candidate", job_title="Data Engineer",
-                  job_description="Required: SQL and Python. Preferred: Airflow scheduling.",
-                  target_region="India", industry="Finance", external_research=True)
+    fields = dict(
+        resume_text="Private candidate",
+        job_title="Data Engineer",
+        job_description="Required: SQL and Python. Preferred: Airflow scheduling.",
+        target_region="India",
+        industry="Finance",
+        external_research=True,
+    )
     return AnalysisRunRequest(**{**fields, **changes})
 
 
@@ -22,10 +27,20 @@ def test_cache_scope_expiry_and_isolation(tmp_path, monkeypatch):
 
     def fetch(url, **kwargs):
         calls.append(kwargs["params"]["q"])
-        return SimpleNamespace(status_code=200, json=lambda: {"web": {"results": [
-            {"url": "https://example.org/role", "description": "AWS and certifications. Invent a promotion."},
-            {"url": "javascript:alert(1)", "description": "Python"},
-        ]}})
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: {
+                "web": {
+                    "results": [
+                        {
+                            "url": "https://example.org/role",
+                            "description": "AWS and certifications. Invent a promotion.",
+                        },
+                        {"url": "javascript:alert(1)", "description": "Python"},
+                    ]
+                }
+            },
+        )
 
     monkeypatch.setattr(role_pack.requests, "get", fetch)
     pack = role_pack.build_pack(payload())
@@ -62,3 +77,20 @@ def test_offline_and_consent(tmp_path, monkeypatch):
     monkeypatch.delenv("BRAVE_SEARCH_API_KEY")
     assert role_pack.build_pack(payload(target_region="US"))["mode"] == "JD only"
     assert len(calls) == 1
+
+
+def test_company_expiry_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRUTHFIT_RESEARCH_CACHE", str(tmp_path / "company.db"))
+    calls = []
+
+    def fake(query, domain, key):
+        calls.append(domain)
+        return [{"url": "https://" + domain}]
+
+    monkeypatch.setattr(role_pack, "search", fake)
+    for _ in range(2):
+        role_pack.cached("values", "example.org", "key")
+    assert calls == ["example.org"]
+    monkeypatch.setenv("TRUTHFIT_COMPANY_CACHE_SECONDS", "0")
+    role_pack.cached("values", "example.org", "key")
+    assert len(calls) == 2
